@@ -319,7 +319,7 @@ def FIG3():
     ax0.set_xlabel(r"$\tau$ (days)", fontsize = 12)
     ax0.hlines(0,0, 300, color = "k", alpha = 0.25)
     ax0.minorticks_on()
-    ax0.set_title(f"Autocorrelation of dFAD and drifter")
+    ax0.set_title(f"Autocorrelation of dFAD and Drifter")
 
     handles, labels = ax0.get_legend_handles_labels()
     by_label = dict(zip(labels, handles))
@@ -341,7 +341,7 @@ def FIG3():
     psds_model_v = auto.calc_powerspectrum(dFADs=ds, segment_length=7, method=method, dimention='u', window= window, u = 'mapped_v')
     mean_model_u = psds_model_u.groupby('freq', observed = False)['PSD'].mean().reset_index()
     mean_model_v = psds_model_v.groupby('freq', observed = False)['PSD'].mean().reset_index()
-
+    breakpoint()
     # Zonal (u) direction
     ax1.plot(mean_dFADs_u.freq[:]*86400, mean_dFADs_u.PSD[:]/86400, label = 'dFADs', color = 'g')
     # ax1.fill_between(std_dFADs_u.freq, mean_dFADs_u.PSD - 10**std_dFADs_u.PSD_LOG,  mean_dFADs_u.PSD  + 10**std_dFADs_u.PSD_LOG, color = 'b', alpha = 0.25)
@@ -416,7 +416,8 @@ def FIG_appendex():
     fig.savefig(FIG_appendex_name)
     print(f'FIG Appendex 1 saved to : {FIG_appendex_name}')
 
-def FIG_coher():
+def FIG4():
+    print('starting FIG4')
     import functions.Autocorrelation as ac 
     
     dFADs = gpd.read_parquet(settings.dFAD_DATA)
@@ -434,20 +435,20 @@ def FIG_coher():
     ax.set(xlabel = r'Frequency [$Day^{-1}$]', ylabel = 'Coherence', title= 'Coherence Between dFAD and Modeled Velocities')
     ax.legend()
     
-    FIG_COHER_NAME  = settings.FIGURES_PAPER_DIR / 'FIG_coher.pdf'
+    FIG_COHER_NAME  = settings.FIGURES_PAPER_DIR / 'FIG4.pdf'
     fig.savefig(FIG_COHER_NAME)
     print(f'FIG Appendex 1 saved to : {FIG_COHER_NAME}')
 
 if __name__ == '__main__':
     import argparse
 
-    all_targets = ['FIG1', 'FIG2', 'FIG3', 'FIG_appendex', 'FIG_coher']
+    all_targets = ['FIG1', 'FIG2', 'FIG3', 'FIG_appendex', 'FIG4']
 
     func_maps = { 'FIG1' : FIG1,
                  'FIG2': FIG2, 
                  'FIG3' : FIG3, 
                  'FIG_appendex': FIG_appendex, 
-                 'FIG_coher': FIG_coher}
+                 'FIG4': FIG4}
     parser = argparse.ArgumentParser(description='Generate figures and tables for the dFAD forecasting paper.')
     parser.add_argument('targets', nargs='*',choices=all_targets, 
                         metavar='TARGET',

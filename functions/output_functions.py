@@ -274,3 +274,10 @@ def RMSE_one_leadtime(dataset, leadtimes_hours: int, dt = 2):
     forecasts_leadtime = dataset.query('leadtime > @lowerbound').query('leadtime < @upperbound').reset_index(drop = True)
     forecasts_leadtime['error_km'] = haversine_df(forecasts_leadtime, "lat_true", "lon_true", "lat_forcast", "lon_forcast")
     return calculate_rmse(forecasts_leadtime) 
+
+def Prime_forecast_dataframe(fc:pd.DataFrame):
+    fc['Time'] = pd.to_datetime(fc['Time'])
+    fc = add_starttime(fc)
+    fc['error_km'] = haversine_df(fc, "lat_true", "lon_true", "lat_forcast", "lon_forcast")
+    fc['startday'] = fc['starttime'].dt.date
+    return fc 

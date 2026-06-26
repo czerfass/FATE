@@ -40,7 +40,7 @@ import matplotlib.gridspec as gridspec
 from matplotlib.ticker import PercentFormatter
 
 # FIG 4
-def FIG4():
+def FIG5():
     data= {
         'No Forecast':     ['No_forecast', 'forestgreen'],
         'Climatology':      ['climatological2024', 'dodgerblue'],
@@ -218,8 +218,8 @@ def FIG4():
     fig.set_facecolor("#FFFFFF")
     fig.tight_layout()
     plt.subplots_adjust(bottom=0.1)
-    fig.savefig( settings.FIGURES_PAPER_DIR /  "FIG4.pdf")
-    print(f'Figure 4 saved to: {settings.FIGURES_PAPER_DIR / 'FIG4.pdf'} ')
+    fig.savefig( settings.FIGURES_PAPER_DIR /  "FIG5.pdf")
+    print(f'Figure 4 saved to: {settings.FIGURES_PAPER_DIR / 'FIG5.pdf'} ')
 
 def table1(): # table1 
     from functions.corrections import Calc_Z, calc_R_anything, Regression, regression_u
@@ -343,7 +343,7 @@ def table1(): # table1
     dfi.export(table, settings.FIGURES_PAPER_DIR / 'Table1.png', use_mathjax=True)  
     print(f'Table1 Saved to: {output_name}')
 
-def FIG5(): # FIG 5 
+def FIG6(): # FIG 6
     """ 
     Makes three plots 
     1) showing errors as a function of speed_error and the latitude 
@@ -409,12 +409,12 @@ def FIG5(): # FIG 5
     ax3.set_xlim(0,1)
 
     fig.tight_layout()
-    output_name  = plot_outputpath / 'FIG5.pdf'
+    output_name  = plot_outputpath / 'FIG6.pdf'
     fig.savefig(output_name)
     print(f'Figure5 Saved to: {output_name}')
 
-def FIG6(): #produces figure 6
-    # Data setup for figures 6+ (binned error analysis)
+def FIG7(): #produces figure 7
+    # Data setup for figures 7+ (binned error analysis)
     outputs = xr.load_dataset(output_data)
 
     angle_var = "initial_angle"
@@ -482,9 +482,9 @@ def FIG6(): #produces figure 6
     ax.set(xlim = [4.5,7.5])
     ax.set_xlabel("Initial latitude")
     ax.set_ylabel("Initial Speed Difference")
-    ax.set_title(f"Perdicted error Based off Inital Speed error and intial latitude\n Quantile: {target_quantile:.2f}\n at leadtime: {target_leadtime} \n  z = { q.Intercept:.2f} +{q.initial_lat:.3f}* lat + {q.initial_speed_dif_mag:.2f} * Speed error ", pad= 20)
+    ax.set_title(f"Perdicted Error Based off Inital Speed Error and Intial Latitude\n Quantile: {target_quantile:.2f}\n at leadtime: {target_leadtime} hr. \n  z = { q.Intercept:.2f} +{q.initial_lat:.3f}* lat + {q.initial_speed_dif_mag:.2f} *" + r"$u_{error}$", pad= 20)
     plt.subplots_adjust(top=0.8)
-    output_name = plot_outputpath / 'FIG6.pdf'
+    output_name = plot_outputpath / 'FIG7.pdf'
     fig.savefig(output_name)
     print(f'Figure6 saved to: {output_name}')
 
@@ -493,7 +493,7 @@ def FIG6(): #produces figure 6
     R_s = 1 - np.sum((centers_stacked.error_km - centers_stacked.predicted_errors)**2)/np.sum((centers_stacked.error_km - np.mean(centers_stacked.error_km))**2)
     print(f'Corrilation between regression qunatile and observed quantile : {R_s:.2f}')
 
-def FIG7():  ## produces figure 7
+def FIG8():  ## produces figure 8
     import functions.draw_forecast_cones as cones
     fc0 = pd.read_csv(settings.FORECAST_DIR / 'cmems_bias_pers_meanremoved_2026.csv')
     dFADs = gpd.read_parquet(settings.dFAD_DATA)
@@ -507,11 +507,11 @@ def FIG7():  ## produces figure 7
     ax0 , ax1 = axs.flatten()
     cones.plot_Forecast_from_dFAD_index([merged_fc0], dFADs, qdata, 255, 2, fig, ax0)
     cones.plot_Forecast_from_dFAD_index([merged_fc0], dFADs, qdata, 278, 1, fig, ax1)
-    output_name = plot_outputpath / 'FIG7.pdf'
+    output_name = plot_outputpath / 'FIG8.pdf'
     fig.savefig(output_name)
     print(f'Figure7: saved to: {output_name}')
 
-def FIG8(): # produces figure 8
+def FIG9(): # produces figure 9
     #_________________________________
     ## Figure 6: yearly variations 
     # cmems = xr.open_dataset(r'Data\cmems_monthly.nc')
@@ -677,7 +677,7 @@ def FIG8(): # produces figure 8
     x_center = (min(axi.get_position().x0 for axi in top_axes) + max(axi.get_position().x1 for axi in top_axes)) / 2
     y_text = max(min(axi.get_position().y0 for axi in top_axes) - 0.04, 0.01)
     fig.text(x_center, y_text, r'Zonal velocity (m/s)', ha='center', va='top')
-    output_name = plot_outputpath / 'FIG8.pdf'
+    output_name = plot_outputpath / 'FIG9.pdf'
     fig.savefig(output_name, bbox_inches='tight')
     print(f'Figure8 saved to: {output_name}')
 
@@ -685,7 +685,7 @@ def FIG8(): # produces figure 8
     fclt_varts = fclt_daily.merge(varts, how = 'left', on = 'startday')
     print(fclt_varts['error30day'].corr(fclt_varts['var30day'].shift(3)))
 
-def FIG8v2():
+def FIG9v2():
     #_________________________________
     ## Figure 6: yearly variations 
     # cmems = xr.open_dataset(r'Data\cmems_monthly.nc')
@@ -787,7 +787,7 @@ def FIG8v2():
     fig.legend(loc='upper center', bbox_to_anchor=(0.5, ax0_y0 - 0.1),
             bbox_transform=fig.transFigure, fancybox=True, shadow=True, ncol=3)
     fig.tight_layout()
-    output_name = plot_outputpath / 'FIG8v2.png'
+    output_name = plot_outputpath / 'FIG9v2.png'
     fig.savefig(output_name, bbox_inches='tight')
     print(f'Figure8 saved to: {output_name}')
 
@@ -795,11 +795,13 @@ def FIG8v2():
     fclt_varts = fclt_daily.merge(varts, how = 'left', on = 'startday')
     print(fclt_varts['error30day'].corr(fclt_varts['var30day'].shift(3)))
 
-def FIG8v3():
+def FIG9v3():
      #_________________________________
     ## Figure 6: yearly variations 
     # cmems = xr.open_dataset(r'Data\cmems_monthly.nc')
     cmems = xr.open_dataset(settings.DATA_DIR / 'cmems_monthly.nc')
+    dFADs = gpd.read_parquet(settings.dFAD_DATA)
+    longlist = funcs.generate_longlist(dFADs)
     # clim = xr.load_dataset(settings.DATA_DIR / 'drifter_monthlymeans_9c26_64bd_a00e_U1780506785300.nc')
     # clim = clim.sel(latitude = 5, longitude = -163.6, method= 'Nearest')
     # breakpoint()
@@ -828,13 +830,35 @@ def FIG8v3():
     longlist['month'] = longlist.Time.dt.month
     month_bins = np.array([1,4,7,10,13])
     longlist['season'] = pd.cut(longlist['month'], month_bins, right = False) # makes it [a,b) months 1-3, 4-6,7-9, 10-12
-    lat_bins = np.arange(4.5,8.01, 0.50)
+    lat_bins = np.arange(4.5,7.76, 0.25)
     longlist['lat_bin'] = pd.cut(longlist.lats, lat_bins, right = False)
 
 
     ##calc Cross over point of SEC/NECC (ZERO crossing)
     uo_profile = cmems.sel(depth=15.81007, method='nearest').mean(dim='longitude').uo
+
+    ## calc dFAD profiles, 
     
+    def calc_lat_profile(longlist, lat_bins = np.arange(4.5,8.01, 0.50)):
+        longlist = longlist.copy()
+        lat_centers = lat_bins[:-1] + np.diff(lat_bins)/2 
+        longlist['lat_bin'] = pd.cut(longlist.lats, lat_bins, right = False)
+        longlist.sort_values('lat_bin')
+        profile = longlist.groupby('lat_bin', observed=False)['x_speed'].mean()
+        return lat_centers, profile.values
+    
+    longlist = longlist.sort_values(['year', 'month'])
+    monthly_groups =  longlist.groupby(['year', 'month'], observed = False)
+    profiles = np.zeros((len(lat_bins) -1, monthly_groups.ngroups))
+    groups = list(monthly_groups.groups)
+    time_list = []
+    for i in range(len(groups)): 
+        month = monthly_groups.get_group(groups[i])
+        lat_centers, profile = calc_lat_profile(month, lat_bins)
+        profiles[:,i] = profile
+        time_list.append(pd.Timestamp(f'{month.year.iloc[0]} - {month.month.iloc[0]}'))
+    time_list = np.array(time_list) + pd.Timedelta(15, 'Days')
+    dFADs_maxs = np.nanargmax(profiles, axis= 0 )
 
     def calc_var(group):
         return group.x_speed.var() + group.y_speed.var()
@@ -845,10 +869,12 @@ def FIG8v3():
     varts['var90day'] = varts['var'].rolling(90,10, center = True).mean()
 
 
-    fig= plt.figure(figsize=(10,5), dpi=500)
-    gs = GridSpec(2,4, height_ratios= [1, 1.2])
+    fig= plt.figure(figsize=(10,10), dpi=500)
+    gs = GridSpec(4, 4, height_ratios=[0.75, 1, 1, 0.05])
     ax22 = fig.add_subplot(gs[1,:])
-    ax0 = fig.add_subplot( gs[0,:])
+    ax0 = fig.add_subplot(gs[0,:])
+    ax3 = fig.add_subplot(gs[2,:])
+    cax3 = fig.add_subplot(gs[3,:])
 
     ax0b = ax0.twinx()
     ax0.plot(varts.startday, varts.var30day , label = r'30 Day mean dFAD $\sigma^2$')
@@ -865,17 +891,32 @@ def FIG8v3():
     #x0.set_xticks(['2024'], )
 
     vmax = float(np.nanpercentile(np.abs(uo_profile.values), 98))
-    pcm = ax22.pcolormesh(uo_profile.time.values, uo_profile.latitude.values,
+    pcm = ax22.pcolormesh(uo_profile.time.values +pd.Timedelta(15, 'Days'), uo_profile.latitude.values,
                           uo_profile.values.T,
                           cmap='RdBu_r', vmin=-vmax, vmax=vmax, shading='auto')
-    ax22.contour(uo_profile.time.values, uo_profile.latitude.values, 
-             uo_profile.values.T, levels=[0], colors='black', linewidths=1.5, alpah = 0.8 )
-    fig.colorbar(pcm, ax=ax22, label='uo (m/s)', orientation='horizontal', shrink = 0.5)
+    #Plots contour at zero speed
+    # ax22.contour(uo_profile.time.values, uo_profile.latitude.values, 
+    #          uo_profile.values.T, levels=[0], colors='black', linewidths=1.5, alpah = 0.8 )
+    #plots Max speeds 
+    ax22.scatter(uo_profile.time.values +pd.Timedelta(15, 'Days') , uo_profile.idxmax(dim = 'latitude').values, s = 20, c = 'k')
+    ax3.pcolormesh(time_list, lat_centers, profiles, 
+                   cmap='RdBu_r', vmin=-vmax, vmax=vmax, shading='auto')
+    ax3.scatter(time_list, lat_centers[dFADs_maxs], s = 20, c= 'k')
+    ax3.set_xlim(pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'))
+    ax3.set_ylim(3,9)
+    ax3.set_title('dFAD Mean Zonal Velocity')
+    ax3.set_ylabel('Latitude')
+    ax3.hlines([4.5, 7.75] ,pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'),color = 'k', alpha = 0.4, ls = ':')
+    ax3.text(pd.Timestamp('2024-06-01'), 7.76 , 'Geofenced Boundary', ha = 'center', fontsize = 10, alpha = 0.6) 
+    fig.colorbar(pcm, cax=cax3, label='uo (m/s)', orientation='horizontal')
     ax22.set_ylabel('Latitude')
     ax22.set_xlim(pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'))
-    ax22.set_ylim(3,10)
+    ax22.set_ylim(3,9)
+    ax22.set_title('GLORYs Mean Zonal Velocity')
+    
     for d in pd.to_datetime(['2022-01-01', '2023-01-01', '2024-01-01', '2025-01-01']):
         ax22.axvline(d, color='k', lw=0.8)
+        ax3.axvline(d, color ='k' , lw = 0.8)
     
 
     # Adjust the GridSpec to remove horizontal spacing between lower plots
@@ -887,28 +928,34 @@ def FIG8v3():
     ax0_y0 = ax22.get_position().y0  # bottom of ax0 in figure coords after tight_layout
     # fig.legend(loc='upper center', bbox_to_anchor=(0.5, ax0_y0 - 0.1),
     #         bbox_transform=fig.transFigure, fancybox=True, shadow=True, ncol=3)
+    axes =[ax0, ax22, ax3]
+    letters = ['a' , 'b', 'c']
+    for idx, (ax, letter) in enumerate(zip(axes, letters)):
+        ax.text(0.02, 0.98, letter, transform=ax.transAxes,
+                fontsize=12, fontweight='bold', va='top')
     fig.tight_layout()
-    output_name = plot_outputpath / 'FIG8v3.pdf'
+    output_name = plot_outputpath / 'FIG9v3.pdf'
     fig.savefig(output_name, bbox_inches='tight')
     print(f'Figure8 saved to: {output_name}')
 
     # calc corrilaton between Variance rolling mean and dFAD forecast errors
     fclt_varts = fclt_daily.merge(varts, how = 'left', on = 'startday')
+    print('corrilation between 30 day forecast errors and 30 day variance:')
     print(fclt_varts['error30day'].corr(fclt_varts['var30day'].shift(3)))
     
 if __name__ =='__main__': 
     import argparse
 
-    all_targets = ['FIG4', 'table1', 'FIG5', 'FIG6', 'FIG7', 'FIG8', 'FIG8v2', 'FIG8v3']
+    all_targets = [ 'table1', 'FIG5', 'FIG6', 'FIG7', 'FIG8', 'FIG9', 'FIG9v2', 'FIG9v3']
     func_map = {
-        'FIG4':   FIG4,
+        'FIG4':   FIG5,
         'table1': table1,
         'FIG5':   FIG5,
         'FIG6':   FIG6,
         'FIG7':   FIG7,
         'FIG8':   FIG8,
-        'FIG8v2': FIG8v2,
-        'FIG8v3': FIG8v3
+        'FIG8v2': FIG9v2,
+        'FIG8v3': FIG9v3
     }
 
     parser = argparse.ArgumentParser(description='Generate figures and tables for the dFAD forecasting paper.')
