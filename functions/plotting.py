@@ -49,7 +49,7 @@ def Plotting(ds, amount, ax, **Kwargs):
         name = ds.at[p,'BuoyName']
         ax.plot(x,y,label = name, **Kwargs)
     ax.set_xlabel("Longitude")
-    ax.set_ylabel("latitude")
+    ax.set_ylabel("Latitude")
     box = ax.get_position()
     ax.set_position([box.x0, box.y0, box.width * 0.8, box.height])
     ax.scatter(-162.078333, 5.883611,  s = 20,color = "r", label = "Palymra", marker = "*")

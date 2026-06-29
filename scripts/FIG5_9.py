@@ -195,7 +195,7 @@ def FIG5():
     ax1.set_ylim(0,240)
     ax1.set_xticks(np.linspace(0,7,8))
 
-    ax0.set_ylabel("Dispacement error (RMSE) (km)")
+    ax0.set_ylabel("Displacement error (RMSE) (km)")
     ax0.set_xlabel("Lead Time (hrs)")
     ax1.set_xlabel("Lead Time (days)")
     ax0.grid(alpha = 0.1)
@@ -214,7 +214,7 @@ def FIG5():
 
     fig.legend(loc='upper center', bbox_to_anchor=(3.2/7, 0.08),
             fancybox=True, shadow=True, ncol=3)
-    fig.suptitle("Forcasting Position Errors by method \n dFADs 2022/01 - 2026/01")
+    fig.suptitle("Forecasting Position Errors by method \n dFADs 2022/01 - 2026/01")
     fig.set_facecolor("#FFFFFF")
     fig.tight_layout()
     plt.subplots_adjust(bottom=0.1)
@@ -281,8 +281,8 @@ def table1(): # table1
                          index= Model_names)
     d0 = ''
     # d1 = r'$U = Z_1 * U^{\prime})$'
-    eq1 = '4a'
-    eq2 = '4b'
+    eq1 = '7a'
+    eq2 = '7b'
     Eqs = [ eq1, eq1, eq1, eq1, eq1, eq1, eq2, eq2, eq2]
 
     table.index.name = 'Model (m)'
@@ -366,7 +366,7 @@ def FIG6(): # FIG 6
             continue
         speedbins, binned_errors = opf.Projection_binning(merged,variable, i*2+ofset)
         ax1.scatter(speedbins[binned_errors.index.codes], binned_errors, label=f"{round((i*2+ofset)*4/24,1)}-{round((i*2+ofset+1)*4/24, 1)} days", color=cmap(i/timerange))
-    ax1.set_ylabel("Forecast Possition Error km")
+    ax1.set_ylabel("Forecast Positions Error km")
     ax1.set_xlabel(r'Initial speed error $ |\mathbf{u_{FAD}} - \mathbf{u_{GLORYS}}|$')
     ax1.set_xlim(0,0.8)
     ax1.set_ylim(0,150)
@@ -414,6 +414,24 @@ def FIG6(): # FIG 6
     print(f'Figure5 Saved to: {output_name}')
 
 def FIG7(): #produces figure 7
+    ## loading the data
+    ds = gpd.read_parquet(settings.dFAD_DATA) 
+    Forecast_data = settings.FORECAST_DIR / 'cmems_bias_pers_meanremoved_2026.csv'
+    fc = pd.read_csv(Forecast_data)
+    output_data = settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026.nc'
+
+    fc["Time"] = pd.to_datetime(fc["Time"])
+    fc['error_km'] = funcs.haversine_df(fc, "lat_true", "lon_true", "lat_forcast", "lon_forcast")
+    ## Unpacking True dFAD data into one list
+    longlist = funcs.generate_longlist(ds, extra_columns=['mapped_v', 'mapped_v_oscar', 'mapped_u', 'mapped_u_oscar'])
+    longlist = longlist.rename(columns={'mapped_v': 'v_mapped', 'mapped_v_oscar': 'v_mapped_OSCAR',
+                                        'mapped_u': 'u_mapped', 'mapped_u_oscar': 'u_mapped_OSCAR'})
+
+    merged = opf.merge_forecast_true(fc, longlist)
+    merged = opf.add_starttime(merged)
+    merged["speed"] = np.sqrt(merged.x_speed**2 + merged.y_speed**2)
+    merged = opf.calc_intial_speed_dif(merged)
+    merged = opf.calc_iniial_lat(merged)
     # Data setup for figures 7+ (binned error analysis)
     outputs = xr.load_dataset(output_data)
 
@@ -482,11 +500,11 @@ def FIG7(): #produces figure 7
     ax.set(xlim = [4.5,7.5])
     ax.set_xlabel("Initial latitude")
     ax.set_ylabel("Initial Speed Difference")
-    ax.set_title(f"Perdicted Error Based off Inital Speed Error and Intial Latitude\n Quantile: {target_quantile:.2f}\n at leadtime: {target_leadtime} hr. \n  z = { q.Intercept:.2f} +{q.initial_lat:.3f}* lat + {q.initial_speed_dif_mag:.2f} *" + r"$u_{error}$", pad= 20)
+    ax.set_title(f"Predicted Error Based off Initial Speed Error and Initial Latitude\n Quantile: {target_quantile:.2f}\n at lead time: {target_leadtime} hr. \n  z = { q.Intercept:.2f} +{q.initial_lat:.3f}* lat + {q.initial_speed_dif_mag:.2f} *" + r"$u_{error}$", pad= 20)
     plt.subplots_adjust(top=0.8)
     output_name = plot_outputpath / 'FIG7.pdf'
     fig.savefig(output_name)
-    print(f'Figure6 saved to: {output_name}')
+    print(f'Figure7 saved to: {output_name}')
 
 
 
@@ -511,293 +529,8 @@ def FIG8():  ## produces figure 8
     fig.savefig(output_name)
     print(f'Figure7: saved to: {output_name}')
 
-def FIG9(): # produces figure 9
-    #_________________________________
-    ## Figure 6: yearly variations 
-    # cmems = xr.open_dataset(r'Data\cmems_monthly.nc')
-    cmems = xr.open_dataset(settings.DATA_DIR / 'cmems_monthly.nc')
-    cmems2022 = cmems.sel(time = slice("2022-01-01", "2023-01-01"), depth = 13.46714)
-    cmems2023 = cmems.sel(time = slice("2023-01-01", "2024-01-01"), depth = 13.46714)
-    cmems2024 = cmems.sel(time = slice("2024-01-01", "2025-01-01"), depth = 13.46714)
-    cmems2025 = cmems.sel(time = slice("2025-01-01", "2026-01-01"), depth = 13.46714)
-
-        ### recreating the figure above  to be in one time series with profiles for each year plotted below
-    from matplotlib.gridspec import GridSpec
-    # loading data
-    merged["startday"] = merged.groupby(['BuoyID', 'starttime'], observed= False)['starttime'].transform('first')
-    merged['startday'] = merged['startday'].dt.date
-    bins = np.linspace(0,8*24,2*24+1)
-    merged["lead_bins"] = pd.cut(merged["leadtime"], bins)
-    binlist = merged["lead_bins"].unique()
-    a  =binlist[7]
-    fclt =  merged.groupby('lead_bins', observed= False).get_group(a).copy() 
-    fclt_daily = fclt.groupby('startday', observed= False)['error_km'].mean()
-    fclt_daily = fclt_daily.to_frame(name ='error_km').reset_index()
-    fclt_daily['error30day'] = fclt_daily['error_km'].rolling(30,1,center = True).mean()
-
-    fclt_daily['starttime'] = pd.to_datetime(fclt_daily.startday)
-    fclt_daily['month'] = fclt_daily.starttime.dt.month
-    fclt_daily['day'] = fclt_daily.starttime.dt.day
-
-
-    upperlat = 10
-    box = cmems2022.sel(latitude = slice(2, upperlat), longitude = slice(-163.75, -160.5))
-    box = box.mean(dim = "longitude")
-    box2 =cmems2023.sel(latitude = slice(2,upperlat), longitude = slice(-163.74, -160.5))
-    box2 = box2.mean(dim = "longitude")
-    box3 =cmems2024.sel(latitude = slice(2,upperlat), longitude = slice(-163.74, -160.5))
-    box3 = box3.mean(dim = "longitude")
-    box4 =cmems2025.sel(latitude = slice(2,upperlat), longitude = slice(-163.74, -160.5))
-    box4 = box4.mean(dim = "longitude")
-
-    #Calc Poofiles
-    
-    def calc_lat_average(longlist):
-        profiles = pd.DataFrame()
-        for n, bin in enumerate(longlist.season.unique().dropna().sort_values()):
-            season = longlist[longlist['season'] == bin]
-            profile =season.groupby('lat_bin', observed=False)['x_speed'].mean()
-            profiles[n+1] = profile
-        profiles = profiles.reset_index()
-        profiles['lat'] = lat_bins[profiles.index] + np.diff(lat_bins)/2
-        return profiles
-
-    longlist['year'] = longlist.Time.dt.year
-    longlist['month'] = longlist.Time.dt.month
-    month_bins = np.array([1,4,7,10,13])
-    longlist['season'] = pd.cut(longlist['month'], month_bins, right = False) # makes it [a,b) months 1-3, 4-6,7-9, 10-12
-    lat_bins = np.arange(4.5,8.01, 0.50)
-    longlist['lat_bin'] = pd.cut(longlist.lats, lat_bins, right = False)
-
-    longlist2022 = longlist[longlist['year'] == 2022]
-    longlist2023 = longlist[longlist['year'] == 2023]
-    longlist2024 = longlist[longlist['year'] == 2024]
-    longlist2025 = longlist[longlist['year'] == 2025]
-
-    profiles2022 = calc_lat_average(longlist2022)
-    profiles2023 = calc_lat_average(longlist2023)
-    profiles2024 = calc_lat_average(longlist2024)
-    profiles2025 = calc_lat_average(longlist2025)
-
-    def calc_var(group):
-        return group.x_speed.var() + group.y_speed.var()
-    longlist['day'] = longlist.Time.dt.date
-    varts = longlist.groupby('day', observed = False).apply(calc_var, include_groups=False).reset_index(name = 'var')
-    varts = varts.rename(columns = {'day': 'startday'})
-    varts['var30day'] = varts['var'].rolling(30,10, center = True).mean()
-    varts['var90day'] = varts['var'].rolling(90,10, center = True).mean()
-
-    fig= plt.figure(figsize=(10,5), dpi=500)
-    gs = GridSpec(2,4)
-    ax0 = fig.add_subplot( gs[1,:])
-    ax22 = fig.add_subplot(gs[0,0])
-    ax23 = fig.add_subplot(gs[0,1])
-    ax24 = fig.add_subplot(gs[0,2])
-    ax25 = fig.add_subplot(gs[0,3])
-
-    ax0b = ax0.twinx()
-    ax0.plot(varts.startday, varts.var30day , label = r'30 Day mean dFAD $\sigma^2$')
-    ax0b.plot(fclt_daily.startday, fclt_daily.error30day, color = 'k', label = '30 day mean Forecast error')
-    ax0.set(ylabel = r'$\sigma ^2$',xlim = [pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01')])
-    ax0.tick_params(labelrotation = 45)
-    for d in pd.to_datetime(['2022-01-01', '2023-01-01', '2024-01-01', '2025-01-01']):
-        ax0.axvline(d, color='k', lw=0.8)
-    ax0b.set_ylabel('72hr Forecast error (km)')
-    #x0.set_xticks(['2024'], )
-
-    # Add corrilations to the plots. 
-
-    # seasonal color strip on ax0 (acts as key for lower-panel colors)
-    season_colors = ['r', 'g', 'b', 'purple']  # Jan-Mar, Apr-Jun, Jul-Sep, Oct-Dec
-    xmin, xmax = pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01')
-
-    for yr in range(2022, 2026):
-        season_edges = [
-            (pd.Timestamp(f'{yr}-01-01'), pd.Timestamp(f'{yr}-04-01'), season_colors[0]),
-            (pd.Timestamp(f'{yr}-04-01'), pd.Timestamp(f'{yr}-07-01'), season_colors[1]),
-            (pd.Timestamp(f'{yr}-07-01'), pd.Timestamp(f'{yr}-10-01'), season_colors[2]),
-            (pd.Timestamp(f'{yr}-10-01'), pd.Timestamp(f'{yr+1}-01-01'), season_colors[3]),
-        ]
-        for s, e, c in season_edges:
-            s_clip, e_clip = max(s, xmin), min(e, xmax)
-            if s_clip < e_clip:
-                ax0.axvspan(s_clip, e_clip, ymin=0.00, ymax=0.035, color=c, alpha=0.9, ec='none')
-
-    # optional thin border above the strip
-    ax0.plot([xmin, xmax], [0.035, 0.035], transform=ax0.get_xaxis_transform(), color='k', lw=0.6)
-
-    labels = ['Jan-Mar', 'Apr-Jun', 'Jul-Sep', 'Oct-Dec']
-    colors = ['r', 'g', 'b', 'purple']
-    for i in range(4): 
-        ax22.plot(profiles2022[i+1], profiles2022.lat, label = labels[i], color = colors[i])
-        ax23.plot(profiles2023[i+1], profiles2023.lat, color = colors[i])
-        ax24.plot(profiles2024[i+1], profiles2024.lat, color = colors[i])
-        ax25.plot(profiles2025[i+1], profiles2025.lat, color = colors[i])
-        ax22.scatter(-0.3+np.random.random(1)*0.03,profiles2022.iloc[profiles2022[i+1].idxmax()].lat,
-        color = colors[i], marker = "o", clip_on = False, zorder = 100)
-        ax23.scatter(-0.3+np.random.random(1)*0.03,profiles2023.iloc[profiles2023[i+1].idxmax()].lat,
-        color = colors[i], marker = "o", clip_on = False, zorder = 100)
-        ax24.scatter(-0.3+np.random.random(1)*0.03,profiles2024.iloc[profiles2024[i+1].idxmax()].lat,
-        color = colors[i], marker = "o", clip_on = False, zorder = 100)
-        ax25.scatter(-0.3+np.random.random(1)*0.03,profiles2025.iloc[profiles2025[i+1].idxmax()].lat,
-        color = colors[i], marker = "o", clip_on = False, zorder = 100)
-        #CMEMS
-        ax22.plot(box.uo[i*3:(i+1)*3,:].mean(dim = "time"), box.latitude, color = colors[i], alpha = 0.35, ls = ':') 
-        ax23.plot(box2.uo[i*3:(i+1)*3,:].mean(dim = "time"), box2.latitude, color = colors[i], alpha = 0.5, ls = ':')
-        ax24.plot(box3.uo[i*3:(i+1)*3,:].mean(dim = "time"), box2.latitude, color = colors[i], alpha = 0.5, ls = ':')
-        ax25.plot(box4.uo[i*3:(i+1)*3,:].mean(dim = "time"), box2.latitude, color = colors[i], alpha = 0.5, ls = ':')
-
-    ax22.set_ylabel('Latitude')
-
-    yearlabels = ['2022', '2023', '2024', '2025']
-    for i, axi in enumerate([ax22, ax23,ax24,ax25]):
-        axi.set(xlim = [-0.3, 0.75], ylim = [2, 9], title= yearlabels[i])
-        axi.tick_params(axis='both', labelsize=8)
-        axi.hlines([7.75,4.5], xmin = -0.4, xmax = 7.5, color = 'k', alpha = 0.5, ls = '--')
-        axi.set_xticks([-0.2,0,0.2,0.4, 0.6])
-
-    # Remove gaps between lower subplots and make them share y-axis appearance
-    for axi in [ax23, ax24, ax25]:
-        axi.set_yticklabels([])
-        axi.set_ylabel('')
-
-    # Adjust the GridSpec to remove horizontal spacing between lower plots
-    gs.update(wspace=0, hspace=0.3)
-        # ax25.plot(profiles2025[i+1], profiles2025.lat)
-
-    ax0.plot([], [], c='k', ls=':', label='climatology')
-    # shared x-label for the top-row profile panels
-    top_axes = [ax22, ax23, ax24, ax25]
-    fig.suptitle(r'Yearly Variations in Currents and Errors')
-    # Reserve bottom space for legend below ax0
-    # fig.tight_layout(rect=[0, 0.1, 1, 1])
-    ax0_y0 = ax0.get_position().y0  # bottom of ax0 in figure coords after tight_layout
-    fig.legend(loc='upper center', bbox_to_anchor=(0.5, ax0_y0 - 0.1),
-            bbox_transform=fig.transFigure, fancybox=True, shadow=True, ncol=3)
-    x_center = (min(axi.get_position().x0 for axi in top_axes) + max(axi.get_position().x1 for axi in top_axes)) / 2
-    y_text = max(min(axi.get_position().y0 for axi in top_axes) - 0.04, 0.01)
-    fig.text(x_center, y_text, r'Zonal velocity (m/s)', ha='center', va='top')
-    output_name = plot_outputpath / 'FIG9.pdf'
-    fig.savefig(output_name, bbox_inches='tight')
-    print(f'Figure8 saved to: {output_name}')
-
-    # calc corrilaton between Variance rolling mean and dFAD forecast errors
-    fclt_varts = fclt_daily.merge(varts, how = 'left', on = 'startday')
-    print(fclt_varts['error30day'].corr(fclt_varts['var30day'].shift(3)))
-
-def FIG9v2():
-    #_________________________________
-    ## Figure 6: yearly variations 
-    # cmems = xr.open_dataset(r'Data\cmems_monthly.nc')
-    cmems = xr.open_dataset(settings.DATA_DIR / 'cmems_monthly.nc')
-        ### recreating the figure above  to be in one time series with profiles for each year plotted below
-    from matplotlib.gridspec import GridSpec
-    # loading data
-    merged["startday"] = merged.groupby(['BuoyID', 'starttime'], observed= False)['starttime'].transform('first')
-    merged['startday'] = merged['startday'].dt.date
-    bins = np.linspace(0,8*24,2*24+1)
-    merged["lead_bins"] = pd.cut(merged["leadtime"], bins)
-    binlist = merged["lead_bins"].unique()
-    a  =binlist[7]
-    fclt =  merged.groupby('lead_bins', observed= False).get_group(a).copy() 
-    fclt_daily = fclt.groupby('startday', observed= False)['error_km'].mean()
-    fclt_daily = fclt_daily.to_frame(name ='error_km').reset_index()
-    fclt_daily['error30day'] = fclt_daily['error_km'].rolling(30,1,center = True).mean()
-
-    fclt_daily['starttime'] = pd.to_datetime(fclt_daily.startday)
-    fclt_daily['month'] = fclt_daily.starttime.dt.month
-    fclt_daily['day'] = fclt_daily.starttime.dt.day
-
-
-    #Calc Poofiles
-
-    longlist['year'] = longlist.Time.dt.year
-    longlist['month'] = longlist.Time.dt.month
-    month_bins = np.array([1,4,7,10,13])
-    longlist['season'] = pd.cut(longlist['month'], month_bins, right = False) # makes it [a,b) months 1-3, 4-6,7-9, 10-12
-    lat_bins = np.arange(4.5,8.01, 0.50)
-    longlist['lat_bin'] = pd.cut(longlist.lats, lat_bins, right = False)
-
-
-
-    ##calc Cross over point of SEC/NECC (ZERO crossing)
-    uo_profile = cmems.sel(depth=15.81007, method='nearest').mean(dim='longitude').uo
-    lats = uo_profile.latitude.values
-    times = pd.to_datetime(uo_profile.time.values)
-
-    zero_crossings = []
-    for t_idx in range(len(times)):
-        v = uo_profile.isel(time=t_idx).values
-        # find neg→pos transitions (westward→eastward going northward)
-        idx = np.where(np.diff(np.sign(v)) > 0)[0]
-        if len(idx) > 0:
-            i = idx[0]  # southernmost crossing
-            # linear interpolation for sub-grid precision
-            lat_zero = lats[i] - v[i] * (lats[i + 1] - lats[i]) / (v[i + 1] - v[i])
-        else:
-            lat_zero = np.nan
-        zero_crossings.append(lat_zero)
-    zero_crossing_ts = pd.Series(zero_crossings, index=times, name='zero_crossing_lat')
-    zero_crossing_interp = zero_crossing_ts.to_frame().reset_index(names = 'startday')
-
-    def calc_var(group):
-        return group.x_speed.var() + group.y_speed.var()
-    longlist['day'] = longlist.Time.dt.date
-    varts = longlist.groupby('day', observed = False).apply(calc_var, include_groups=False).reset_index(name = 'var')
-    varts = varts.rename(columns = {'day': 'startday'})
-    varts['var30day'] = varts['var'].rolling(30,10, center = True).mean()
-    varts['var90day'] = varts['var'].rolling(90,10, center = True).mean()
-
-
-    fig= plt.figure(figsize=(10,5), dpi=500)
-    gs = GridSpec(2,4)
-    ax22 = fig.add_subplot(gs[1,:])
-    ax0 = fig.add_subplot( gs[0,:])
-
-
-
-    ax0b = ax0.twinx()
-    ax0.plot(varts.startday, varts.var30day , label = r'30 Day mean dFAD $\sigma^2$')
-    ax0b.plot(fclt_daily.startday, fclt_daily.error30day, color = 'k', label = '30 day mean Forecast error')
-    ax0.set(ylabel = r'$\sigma ^2$',xlim = [pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01')])
-    #ax0.tick_params(labelrotation = 45)
-    for d in pd.to_datetime(['2022-01-01', '2023-01-01', '2024-01-01', '2025-01-01']):
-        ax0.axvline(d, color='k', lw=0.8)
-    ax0b.set_ylabel('72hr Forecast error (km)')
-    #x0.set_xticks(['2024'], )
-
-    ax22.plot(zero_crossing_interp.startday, zero_crossing_interp.zero_crossing_lat , label = f'Zero mean Flow', color = 'b', alpha = 0.7)
-    ax22.set_xlim(pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'))
-    ax22.set_ylabel('Latitude')
-    ax22.set_title('Boundry between NECC and SEC - No Monthly mean flow')
-    ax22.hlines(4.5,pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'),color = 'k', alpha = 0.4, ls = ':')
-    ax22.text(pd.Timestamp('2023-06-01'), 4.5, 'Geofenced Boundary', ha = 'center', fontsize = 10, alpha = 0.6)  
-    ax22.text(pd.Timestamp('2022-5-15'), 3.6, 'NECC', rotation = 45)
-    ax22.text(pd.Timestamp('2022-07-01'), 3.5, 'SEC', rotation = 45)
-    ax22.vlines([pd.Timestamp('2023-01-01'), pd.Timestamp('2024-01-01'), pd.Timestamp('2025-01-01')], ymin = 1, ymax = 7, color='k', lw=0.8)
-    ax22.set_ylim(2.5,6.5)
-
-    # Adjust the GridSpec to remove horizontal spacing between lower plots
-
-    # shared x-label for the top-row profile panels
-    ax0.set_title(r'Yearly Variations in Currents and Errors')
-    # Reserve bottom space for legend below ax0
-    # fig.tight_layout(rect=[0, 0.1, 1, 1])
-    ax0_y0 = ax22.get_position().y0  # bottom of ax0 in figure coords after tight_layout
-    fig.legend(loc='upper center', bbox_to_anchor=(0.5, ax0_y0 - 0.1),
-            bbox_transform=fig.transFigure, fancybox=True, shadow=True, ncol=3)
-    fig.tight_layout()
-    output_name = plot_outputpath / 'FIG9v2.png'
-    fig.savefig(output_name, bbox_inches='tight')
-    print(f'Figure8 saved to: {output_name}')
-
-    # calc corrilaton between Variance rolling mean and dFAD forecast errors
-    fclt_varts = fclt_daily.merge(varts, how = 'left', on = 'startday')
-    print(fclt_varts['error30day'].corr(fclt_varts['var30day'].shift(3)))
-
-def FIG9v3():
+def FIG9():
      #_________________________________
-    ## Figure 6: yearly variations 
     # cmems = xr.open_dataset(r'Data\cmems_monthly.nc')
     cmems = xr.open_dataset(settings.DATA_DIR / 'cmems_monthly.nc')
     dFADs = gpd.read_parquet(settings.dFAD_DATA)
@@ -930,11 +663,11 @@ def FIG9v3():
     #         bbox_transform=fig.transFigure, fancybox=True, shadow=True, ncol=3)
     axes =[ax0, ax22, ax3]
     letters = ['a' , 'b', 'c']
-    for idx, (ax, letter) in enumerate(zip(axes, letters)):
-        ax.text(0.02, 0.98, letter, transform=ax.transAxes,
-                fontsize=12, fontweight='bold', va='top')
+    # for idx, (ax, letter) in enumerate(zip(axes, letters)):
+    #     ax.text(0.02, 0.98, letter, transform=ax.transAxes,
+    #             fontsize=12, fontweight='bold', va='top')
     fig.tight_layout()
-    output_name = plot_outputpath / 'FIG9v3.pdf'
+    output_name = plot_outputpath / 'FIG9.pdf'
     fig.savefig(output_name, bbox_inches='tight')
     print(f'Figure8 saved to: {output_name}')
 
@@ -946,16 +679,14 @@ def FIG9v3():
 if __name__ =='__main__': 
     import argparse
 
-    all_targets = [ 'table1', 'FIG5', 'FIG6', 'FIG7', 'FIG8', 'FIG9', 'FIG9v2', 'FIG9v3']
+    all_targets = [ 'table1', 'FIG5', 'FIG6', 'FIG7', 'FIG8', 'FIG9']
     func_map = {
-        'FIG4':   FIG5,
         'table1': table1,
         'FIG5':   FIG5,
         'FIG6':   FIG6,
         'FIG7':   FIG7,
         'FIG8':   FIG8,
-        'FIG8v2': FIG9v2,
-        'FIG8v3': FIG9v3
+        'FIG9' : FIG9
     }
 
     parser = argparse.ArgumentParser(description='Generate figures and tables for the dFAD forecasting paper.')
@@ -970,4 +701,5 @@ if __name__ =='__main__':
 
     targets = args.targets if args.targets else all_targets
     for target in targets:
+        print(f'starting {target}')
         func_map[target]()

@@ -473,6 +473,8 @@ def block_bootstrap_cohr(cohr_list: pd.DataFrame, n_resamples: int, window_size:
     boot_cohr_v = np.empty((n_resamples, len(freqs)))
 
     for s in range(n_resamples):
+        if s % 100 == 0: 
+            print(f'{s}/{n_resamples}')
         # Resample blocks with replacement
         sampled_blocks = np.random.choice(unique_blocks, size=n_blocks, replace=True)
         # Collect all trajectory data from sampled blocks (duplicates included)

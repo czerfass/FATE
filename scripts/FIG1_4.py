@@ -341,7 +341,6 @@ def FIG3():
     psds_model_v = auto.calc_powerspectrum(dFADs=ds, segment_length=7, method=method, dimention='u', window= window, u = 'mapped_v')
     mean_model_u = psds_model_u.groupby('freq', observed = False)['PSD'].mean().reset_index()
     mean_model_v = psds_model_v.groupby('freq', observed = False)['PSD'].mean().reset_index()
-    breakpoint()
     # Zonal (u) direction
     ax1.plot(mean_dFADs_u.freq[:]*86400, mean_dFADs_u.PSD[:]/86400, label = 'dFADs', color = 'g')
     # ax1.fill_between(std_dFADs_u.freq, mean_dFADs_u.PSD - 10**std_dFADs_u.PSD_LOG,  mean_dFADs_u.PSD  + 10**std_dFADs_u.PSD_LOG, color = 'b', alpha = 0.25)
@@ -437,7 +436,7 @@ def FIG4():
     
     FIG_COHER_NAME  = settings.FIGURES_PAPER_DIR / 'FIG4.pdf'
     fig.savefig(FIG_COHER_NAME)
-    print(f'FIG Appendex 1 saved to : {FIG_COHER_NAME}')
+    print(f'FIG4 saved to : {FIG_COHER_NAME}')
 
 if __name__ == '__main__':
     import argparse
