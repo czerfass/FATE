@@ -14,6 +14,7 @@ import numpy as np
 import functions.settings as settings 
 import argparse
 from functions.corrections import Calc_Z, Regression, calc_R_anything, regression_u
+import functions.funcs as funcs
 
 def print_coefficients(name, coefficients):
     print(f'{name}')
@@ -28,9 +29,17 @@ def print_contributions(name, coefficients, Uo_mean, W_mean):
     print(f'  Currents: {ocean_contrib/total*100:.2f}%')
     print(f'  Wind:     {wind_contrib/total*100:.2f}%')
 
+def valid_date(s):
+    try:
+        return pd.Timestamp(s, format = r"%Y-%m-%d")
+    except:
+        raise argparse.ArgumentTypeError(f"Invalid date: {s}. Expected format YYYY-MM-DD")
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description= 'Corrilation between dFAD or drifters to model')
     parser.add_argument('--drifter', action='store_true', help='Load drifter file instead of dFADs file')
+    parser.add_argument('--time', nargs= 2, action= 'store' , metavar= ('START', 'END'), 
+                        help= 'Filters data to these times: --time yyyy-mm-dd , yyyy-mm-dd')
     args = parser.parse_args()
 
     if args.drifter: 
@@ -77,6 +86,9 @@ if __name__ == '__main__':
     longlist['Ustokes'] = longlist.mapped_u_stokes + 1j*longlist.mapped_v_stokes
     longlist['U_st'] = longlist.Ustokes + longlist.Uo_30
 
+    if args.time: 
+        longlist = funcs.Query_longlist(longlist, Time1= args.time[0], Time2=args.time[1])
+        print(f'Filtered Data from {args.time[0], args.time[1]}')
     #longlist = longlist[longlist.Time < pd.Timestamp('2025-07-01')]
 
     W_mean = np.mean(np.abs(longlist.W))
