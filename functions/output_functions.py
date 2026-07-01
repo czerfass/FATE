@@ -275,9 +275,45 @@ def RMSE_one_leadtime(dataset, leadtimes_hours: int, dt = 2):
     forecasts_leadtime['error_km'] = haversine_df(forecasts_leadtime, "lat_true", "lon_true", "lat_forcast", "lon_forcast")
     return calculate_rmse(forecasts_leadtime) 
 
-def Prime_forecast_dataframe(fc:pd.DataFrame):
+def Prime_forecast_dataframe(fc:pd.DataFrame, bins = np.linspace(0,8*24,2*24+1)):
     fc['Time'] = pd.to_datetime(fc['Time'])
     fc = add_starttime(fc)
     fc['error_km'] = haversine_df(fc, "lat_true", "lon_true", "lat_forcast", "lon_forcast")
     fc['startday'] = fc['starttime'].dt.date
+    fc['lead_bins'] = pd.cut(fc['leadtime'], bins, right = True)
     return fc 
+
+def forecast_csv_parquet(fc: pd.DataFrame):
+    import shapely as shp
+
+    fc = fc.copy()
+    fc = fc.sort_values(['BuoyID', 'starttime', 'leadtime'])
+    fc['lat_forcast'] = fc['lat_forcast'].fillna(fc['lat_true'])
+    fc['lon_forcast'] = fc['lon_forcast'].fillna(fc['lon_true'])
+    def _Forecasts_linestring(group):
+        finalerror = group['error_km'].iloc[-1]
+        forecast_length = group['leadtime'].iloc[-1] 
+        loni = group.lon_true.iloc[0]
+        lati = group.lat_true.iloc[0]
+        if len(group) <= 1:
+            return pd.Series({'BuoyID': group['BuoyID'].iloc[0], 'starttime': group['starttime'].iloc[0],
+                              'geometry': None, 'observed': None, 'TimeStamp': None, 
+                              'forecast_length' : forecast_length, 'final_error' : finalerror,
+                              'loni': loni, 'lati' : lati})
+
+        forecasts = shp.geometry.LineString(zip(group.lon_forcast, group.lat_forcast))
+        observed  = shp.geometry.LineString(zip(group.lon_true, group.lat_true))
+        timestamp = group['Time'].to_list()
+
+        return pd.Series({ 'BuoyID':     group['BuoyID'].iloc[0], 
+                           'starttime':  group['starttime'].iloc[0],
+                           'geometry':   forecasts, 'observed':   observed, 
+                           'TimeStamp':  timestamp, 
+                           'forecast_length' : forecast_length, 'final_error' : finalerror,
+                           'loni': loni, 'lati' : lati})
+
+    result = fc.groupby(['BuoyID', 'starttime'], sort=False).apply(_Forecasts_linestring, include_groups = True).reset_index(drop=True)  # group keys already captured in the Series )
+    result = result.reset_index(drop = False, names  = 'BuoyName')
+    return result
+
+        
