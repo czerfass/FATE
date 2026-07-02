@@ -295,8 +295,10 @@ def forecast_csv_parquet(fc: pd.DataFrame):
         forecast_length = group['leadtime'].iloc[-1] 
         loni = group.lon_true.iloc[0]
         lati = group.lat_true.iloc[0]
+        buoy_id   = group.name[0]  
+        starttime = group.name[1]
         if len(group) <= 1:
-            return pd.Series({'BuoyID': group['BuoyID'].iloc[0], 'starttime': group['starttime'].iloc[0],
+            return pd.Series({'BuoyID': buoy_id, 'starttime': starttime,
                               'geometry': None, 'observed': None, 'TimeStamp': None, 
                               'forecast_length' : forecast_length, 'final_error' : finalerror,
                               'loni': loni, 'lati' : lati})
@@ -305,14 +307,14 @@ def forecast_csv_parquet(fc: pd.DataFrame):
         observed  = shp.geometry.LineString(zip(group.lon_true, group.lat_true))
         timestamp = group['Time'].to_list()
 
-        return pd.Series({ 'BuoyID':     group['BuoyID'].iloc[0], 
-                           'starttime':  group['starttime'].iloc[0],
+        return pd.Series({ 'BuoyID':     buoy_id, 
+                           'starttime':  starttime,
                            'geometry':   forecasts, 'observed':   observed, 
                            'TimeStamp':  timestamp, 
                            'forecast_length' : forecast_length, 'final_error' : finalerror,
                            'loni': loni, 'lati' : lati})
 
-    result = fc.groupby(['BuoyID', 'starttime'], sort=False).apply(_Forecasts_linestring, include_groups = True).reset_index(drop=True)  # group keys already captured in the Series )
+    result = fc.groupby(['BuoyID', 'starttime'], sort=False).apply(_Forecasts_linestring, include_groups = False).reset_index(drop=True)  # group keys already captured in the Series )
     result = result.reset_index(drop = False, names  = 'BuoyName')
     return result
 

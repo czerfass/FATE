@@ -170,35 +170,6 @@ def plot_NWPs(ax,data, Palmyra = True, Kingman = True):
     NWR_ext.plot(ax= ax, edgecolor= "darkgreen",alpha = 0.35, column= "labels", legend= True, categorical=True)
     return ax 
 
-# def plot_Forcasts(BuoyID:str, dFAD_data, dsforcast: list,startday: int, labels: list, fig, ax, forcastlength = pd.Timedelta(days= 8), pastTrajectory = pd.Timedelta(days = 3)): ## could add getting startime and just get nearest point from that.
-#     ## getting true data
-#     perplot = dsforcast[0].query("BuoyID == @BuoyID ") ##SLX+487116 #10 had loops ##16 weird points ##119 ##hit palyra SLX+463917
-#     truedata = True_dFAD_data(dFAD_data, BuoyID)
-#     forcasttimes = perplot.query("leadtime == 0 ").reset_index(drop= True)
-#     starttime = forcasttimes.at[startday, "Time"]
-#     starttime = pd.to_datetime(starttime)
-#     starttime = starttime.round('h')
-#     truedata = truedata[truedata.DateTime < (starttime + forcastlength)]
-#     truedata = truedata[truedata.DateTime > (starttime - pastTrajectory)]
-#     ##set x and y lims 
-#     #fig, ax = plt.subplots(figsize = (6,6))
-#     ax.plot(truedata.lon_true, truedata.lat_true, label = "dFAD Trajectory", lw= 1.5, color = "k")
-#     colors = ["limegreen", "orange", "firebrick", "orange","limegreen"]
-#     ##Get forcast from that starttime 
-#     for i,ds in enumerate(dsforcast):
-#         ds = ds.query(f"BuoyID == @BuoyID")
-#         ds = ds.query(f"initial_time == @starttime").reset_index(drop = True)
-#         starty =  ds.at[0,"lat_true"]
-#         startx =  ds.at[0,"lon_true"]
-#         ax.plot(ds.lon_forcast, ds.lat_forcast, label= labels[i], alpha = 0.75, color = colors[i] )
-#     deg = 0.5
-#     #ax.set_ylim([starty -deg, starty +deg+0.2])
-#     #ax.set_xlim([startx -deg, startx+deg])
-#     ax.plot(startx, starty, color = "k", lw = 10, alpha= 1)
-#     ax.set_title(f"Forecasts of dFAD collision \n{BuoyID} \n{starttime}")
-#     return fig, ax
-
-
 def plot_forecasts(Forecasts: gpd.GeoDataFrame, ax = None, **kwargs):
     """Plots all forecasts within the geodataframe, 
     The geodataframe come from functions.output_functions.forecast_csv_parquet()"""
@@ -206,7 +177,7 @@ def plot_forecasts(Forecasts: gpd.GeoDataFrame, ax = None, **kwargs):
     if ax is None: 
         fig, ax = plt.subplots()
     for i in range(len(Forecasts)): 
-       ax = OneTrajectory(Forecasts, index= i , ax = ax , column= 'geometry')
-       ax = OneTrajectory(Forecasts, index= i , ax = ax , column= 'observed',**kwargs)
+       ax = OneTrajectory(Forecasts, index= i , ax = ax , column= 'geometry', **kwargs)
+       ax = OneTrajectory(Forecasts, index= i , ax = ax , column= 'observed', color ='k')
     return ax 
 
