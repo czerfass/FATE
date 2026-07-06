@@ -4,12 +4,13 @@ import geopandas as gpd
 import scipy.signal as signal
 
 class Trajectory:
-    def __init__(self, u, v, t, lat, lon):
+    def __init__(self, u, v, t, lat, lon, BuoyName = None):
         self.u = np.asarray(u, dtype=float)
         self.v = np.asarray(v, dtype=float)
         self.t = np.asarray(t, dtype='datetime64[ns]')
         self.lat = np.asarray(lat, float)
         self.lon = np.asarray(lon, float)
+        self.BuoyName = BuoyName
 
     @property
     def U(self):
@@ -31,18 +32,24 @@ class Trajectory:
     def dt(self):
         return self.t[1]-self.t[0]
 
-    def normalize_t(self, dt:int):
+    def normalize_t(self, dt:int,
+                     extra_times : list[np.datetime64] | None = None):
         """interpolates trajectory onto even dt. 
         dt: [hours]"""
         dt64 = np.timedelta64(dt, 'h')
         t_new = np.arange(self.t[0], self.t[-1] + dt64, dt64)
+        if extra_times is not None: 
+            extras = np.array(extra_times, dtype =self.t.dtype)
+            extras = extras[(extras > self.t[0]) & (extras < self.t[-1])]
+            t_new = np.unique(np.concatenate([t_new, extras]))
         t_abs = self.t.astype(float)
         ti_abs = t_new.astype(float)
         u_new = np.interp(ti_abs, t_abs, self.u)
         v_new = np.interp(ti_abs, t_abs, self.v)
         lat_new = np.interp(ti_abs, t_abs, self.lat)
         lon_new = np.interp(ti_abs, t_abs, self.lon)
-        out = Trajectory(u = u_new,v =  v_new, t = t_new, lat = lat_new , lon = lon_new)
+        out = Trajectory(u = u_new,v =  v_new, t = t_new, 
+                         lat = lat_new , lon = lon_new, BuoyName= self.BuoyName)
         return out
 
     def splice_dt_toolarge(self, maxdt=26):
@@ -105,13 +112,38 @@ class Trajectory:
                 t_split,
                 lat_split,
                 lon_split)]
+    def split_trajectory_at_time_interp(self, t: pd.Timestamp, dt: int) -> list:
+        """
+        Split trajectory into two parts at a given timestamp t.
+        The split time will appear in both segments.
+        """
+        t_np = np.datetime64(t)
+        # Validate t is strictly within bounds
+        if t_np <= self.t[0] or t_np >= self.t[-1]:
+            print(f'split time is outside or equal to t range of trajectory')
+            return []
+
+        traj_norm = self.normalize_t(dt, extra_times=[t_np])
+
+        split_idx = np.searchsorted(traj_norm.t, t_np, side='left') 
+
+        segments = []
+        for start, end in [(0, split_idx + 1), (split_idx, len(traj_norm.t))]:
+            segments.append(
+                Trajectory(
+                    u        = traj_norm.u[start:end], v = traj_norm.v[start:end],
+                    t        = traj_norm.t[start:end],
+                    lat      = traj_norm.lat[start:end], lon = traj_norm.lon[start:end],
+                    BuoyName = self.BuoyName,)) 
+
+        return segments[0], segments[1]
     
 def dFAD_trajectry(dFADs: gpd.GeoDataFrame, index:int, u = 'x_speed', v = 'y_speed', geometry = 'geometry')->Trajectory:
     line = dFADs.at[index, geometry]
     lons = [coord[0] for coord in line.coords]
     lats = [coord[1] for coord in line.coords]
     return Trajectory(u = dFADs.at[index, u],v =  dFADs.at[index, v],t =  dFADs.at[index, 'TimeStamp'], 
-                      lat = lats, lon = lons)
+                      lat = lats, lon = lons, BuoyName= dFADs.at[index,'BuoyName'])
 class autocorrilation:
     def __init__(self, trajectory:Trajectory):
         # require regular interpolation

@@ -318,4 +318,23 @@ def forecast_csv_parquet(fc: pd.DataFrame):
     result = result.reset_index(drop = False, names  = 'BuoyName')
     return result
 
+def traj_from_dFAD_startdate(forecast_df:pd.DataFrame, BuoyName: str, starttime:pd.Timestamp|int ):
+    from shapely.geometry import LineString 
+    from functions.Autocorrelation import dFAD_trajectry
+    from functions.funcs import Add_x_y_speed_collums_TimeStamp, add_distance_collumns, add_delta_time_collums
+    forecast_df = forecast_df[forecast_df.BuoyID == BuoyName]
+    if type(starttime) is int: 
+        starttimes = forecast_df.starttime.sort_values().unique()
+        starttime  = starttimes[starttime]
+    forecast_df = forecast_df[forecast_df.starttime == starttime]
+    if len(forecast_df) <= 1:
+        print(f'length of Forecast less than 2 points')
+        return None
+    df_parquet = forecast_csv_parquet(forecast_df)
+    df_parquet,_, _ = add_distance_collumns(df_parquet)
+    df_parquet = add_delta_time_collums(df_parquet)
+    df_parquet = Add_x_y_speed_collums_TimeStamp(df_parquet)
+    traj = dFAD_trajectry(df_parquet, 0, geometry= 'geometry')
+    return traj
+
         
