@@ -4,10 +4,12 @@ import geopandas as gpd
 import scipy.signal as signal
 
 class Trajectory:
-    def __init__(self, u, v, t):
+    def __init__(self, u, v, t, lat, lon):
         self.u = np.asarray(u, dtype=float)
         self.v = np.asarray(v, dtype=float)
         self.t = np.asarray(t, dtype='datetime64[ns]')
+        self.lat = np.asarray(lat, float)
+        self.lon = np.asarray(lon, float)
 
     @property
     def U(self):
@@ -38,7 +40,9 @@ class Trajectory:
         ti_abs = t_new.astype(float)
         u_new = np.interp(ti_abs, t_abs, self.u)
         v_new = np.interp(ti_abs, t_abs, self.v)
-        out = Trajectory(u_new, v_new, t_new)
+        lat_new = np.interp(ti_abs, t_abs, self.lat)
+        lon_new = np.interp(ti_abs, t_abs, self.lon)
+        out = Trajectory(u = u_new,v =  v_new, t = t_new, lat = lat_new , lon = lon_new)
         return out
 
     def splice_dt_toolarge(self, maxdt=26):
@@ -49,9 +53,11 @@ class Trajectory:
         t_split = np.split(self.t, split_idx)
         u_split = np.split(self.u, split_idx)
         v_split = np.split(self.v, split_idx)
+        lat_split = np.split(self.lat, split_idx)
+        lon_split = np.split(self.lon, split_idx)
 
-        return [Trajectory(u, v, t)
-            for u, v, t in zip(u_split, v_split, t_split)
+        return [Trajectory(u = u,v =  v, t = t, lat = lat, lon = lon)
+            for u, v, t, lat, lon in zip(u_split, v_split, t_split, lat_split, lon_split)
             if len(t) > 1]
     
     def splice_even_trajectories(self, trajectory_length: int):
@@ -82,20 +88,30 @@ class Trajectory:
         t = self.t[:cutoff]
         u = self.u[:cutoff]
         v = self.v[:cutoff]
+        lat = self.lat[:cutoff]
+        lon = self.lon[:cutoff]
         split_idx = list(range(step_idx, cutoff, step_idx))
         t_split = np.split(t, split_idx)
         u_split = np.split(u, split_idx)
         v_split = np.split(v, split_idx)
+        lat_split = np.split(lat, split_idx)
+        lon_split = np.split(lon, split_idx)
 
         return [
-            Trajectory(u_i, v_i, t_i)
-            for u_i, v_i, t_i in zip(
+            Trajectory(u_i, v_i, t_i, lat_i, lon_i)
+            for u_i, v_i, t_i, lat_i, lon_i in zip(
                 u_split,
                 v_split,
-                t_split)]
+                t_split,
+                lat_split,
+                lon_split)]
     
-def dFAD_trajectry(dFADs: gpd.GeoDataFrame, index:int, u = 'x_speed', v = 'y_speed')->Trajectory:
-    return Trajectory(dFADs.at[index, u], dFADs.at[index, v], dFADs.at[index, 'TimeStamp'])
+def dFAD_trajectry(dFADs: gpd.GeoDataFrame, index:int, u = 'x_speed', v = 'y_speed', geometry = 'geometry')->Trajectory:
+    line = dFADs.at[index, geometry]
+    lons = [coord[0] for coord in line.coords]
+    lats = [coord[1] for coord in line.coords]
+    return Trajectory(u = dFADs.at[index, u],v =  dFADs.at[index, v],t =  dFADs.at[index, 'TimeStamp'], 
+                      lat = lats, lon = lons)
 class autocorrilation:
     def __init__(self, trajectory:Trajectory):
         # require regular interpolation
