@@ -6,33 +6,37 @@ This assigns the date of 2024 to the dim of time. need to change to differant ye
 import xarray as xr
 import pandas as pd
 import numpy as np
+import functions.settings as settings 
 
-ds = xr.open_dataset("drifter_monthlymeans.nc")
+ds = xr.open_dataset(settings.DATA_DIR / "drifter_monthlymeans.nc")
 
-#  Rename dimension
+# Rename dimension
 ds = ds.rename({"ClimatologicalMonth": "time"})
 
-#  Assign mid-month timestamps (length must equal 12)
-clim_time = pd.date_range("2024-01-01", periods=12, freq="MS") + pd.Timedelta(days=14)
-ds["time"] = clim_time   # <-- direct assignment avoids reindexing
+# --- Build multi-year tiled climatology ---
+# We tile from 2020 through 2026 to ensure full interpolation coverage
+# at both ends of the 2021-2026 target range
 
-# Create cyclic extension properly
-jan_next = ds.isel(time=0).copy()
-jan_next["time"] = jan_next.time + np.timedelta64(365, "D")
-dec_prev = ds.isel(time = -1).copy()
-dec_prev["time"] = dec_prev.time - np.timedelta64(365, "D")
-ds_ext = xr.concat([dec_prev, ds, jan_next], dim="time")
+year_datasets = []
+for year in range(2020, 2027): 
+    ds_year = ds.copy()
+    # Assign mid-month timestamps for this year
+    clim_time = pd.date_range(f"{year}-01-01", periods=12, freq="MS") + pd.Timedelta(days=14)
+    ds_year["time"] = clim_time
+    year_datasets.append(ds_year)
 
-#  Create daily target time
-daily_time = pd.date_range("2024-01-01", "2024-12-31", freq="D")
+# Concatenate all years into one continuous dataset
+ds_tiled = xr.concat(year_datasets, dim="time")
 
-#  Interpolate
-ds_daily = ds_ext.interp(time=daily_time)
-ds_daily = ds_daily.rename({"U": "uo", "V" : "vo"})
+# Daily target time: 2021-01-01 through 2026-01-01 inclusive
+daily_time = pd.date_range("2021-01-01", "2026-01-01", freq="D")
 
+# Interpolate
+ds_daily = ds_tiled.interp(time=daily_time)
+ds_daily = ds_daily.rename({"U": "uo", "V": "vo"})
+ds_daily = ds_daily.transpose('time', 'latitude', 'longitude')
 
-
-ds_daily.to_netcdf("drifter_climatology_daily_values.nc")
+ds_daily.to_netcdf(settings.DATA_DIR / "drifter_climatology_daily_values.nc")
 
 
 
