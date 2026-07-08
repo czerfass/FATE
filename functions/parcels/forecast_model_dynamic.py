@@ -36,7 +36,7 @@ def Run_model_dynamical(startdate:pd.Timestamp, enddate:pd.Timestamp, monthindex
     import functions.settings as settings
 
 
-    from functions.parcels.Dataloader_alligner import Dataloader, Alligner
+    from functions.parcels.Dataloader_alligner import Dataloader, Alligner, load_currents, load_wind_stokes
     from functions.parcels.kernels import persistence_AdvectionRK4, boundryCondition, Age, end_forcast
     ## MUTES all parcels warning 
     if mute_warnings == True: 
@@ -58,14 +58,11 @@ def Run_model_dynamical(startdate:pd.Timestamp, enddate:pd.Timestamp, monthindex
     stokes_drift = config['stokes_drift']
     
     #loading the data
-    cmems = xr.open_dataset(settings.GLORYS_FILE)
-    cmems = cmems.sel(time = slice(startdate, enddate+forecast_length), 
-              depth = depth) 
+    cmems = load_currents(config['currents_file'], startdate, enddate +forecast_length, config['depth'])
     Uo = cmems.uo +cmems.vo*1j
 
     if usewinds or stokes_drift:
-        era5 = xr.open_dataset(settings.ERA5_FILE)
-        era5 = era5.sel(time=slice(startdate, enddate+forecast_length))
+        era5 = load_wind_stokes(config['wind_stokes_file'], startdate, enddate +forecast_length, wind = usewinds, stokes= stokes_drift)
         era5i = era5.interp_like(cmems)
 
     corr          = config['GLORYs_correction']
@@ -91,15 +88,13 @@ def Run_model_dynamical(startdate:pd.Timestamp, enddate:pd.Timestamp, monthindex
     cmems['vo'] = Uo.imag
     field = cmems
 
-
     ## loads the dFAD data
     if config['particles'] == 'dFADs': 
         ds = gpd.read_parquet(settings.dFAD_DATA)
     elif config['particles'] == 'drifters':
         ds = gpd.read_parquet(settings.DRIFTER_GEOFENCED_DATA)
     else: 
-        print(f'Particles not either dFADs or drifters : chosen {config["particles"]}')
-        return
+        raise ValueError(f'Particles not either dFADs or drifters : chosen {config["particles"]}')
     loader = Dataloader(ds)
     loader.Firstposstions_multidays(
         startdate=startdate,

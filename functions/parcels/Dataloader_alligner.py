@@ -208,10 +208,11 @@ class Alligner():
         # print(f"{month} has empty data: {emptydata}/{len(buoy_indices)}")
         # self.dssave.to_csv(rf"output\Forecast{[month]}.csv")
 
-
+_DRIFTER_DFAD_COMMENT = '# Options: [dFADs, drifters]'
 _DEPTH_COMMENT         = '# Options are: [ 0.494   1.5414  2.6457  3.8195  5.0782  6.4406  7.9296  9.573  11.405 13.4671 15.8101 18.4956 21.5988 25.2114 29.4447, 55.7643, 109.7293]'
 _TAU_COMMENT           = '# Days'
-_CURRENTS_FILE_COMMENT = '#options [cmems, OSCAR]'
+_CURRENTS_FILE_COMMENT = '#options [cmems, OSCAR, climatology, filename] filename relative to settings.DATADIR'
+_WIND_FILE_COMMENT     = '#options [ERA5, filename] filename relateive to settings.DATA_DIR'
 _FORECAST_LEN_COMMENT  = '#length of Forecasts in Days. ##only changes runtime of model.'
 
 def _write_toml_with_depth_comment(configfile: str, config: dict) -> None:
@@ -229,7 +230,9 @@ def _write_toml_with_depth_comment(configfile: str, config: dict) -> None:
     text = re.sub(r'(^depth\s*=\s*[^\n]*)',          rf'\1  {_DEPTH_COMMENT}',         text, flags=re.MULTILINE)
     text = re.sub(r'(^Tau\s*=\s*[^\n]*)',             rf'\1  {_TAU_COMMENT}',            text, flags=re.MULTILINE)
     text = re.sub(r'(^currents_file\s*=\s*[^\n]*)',   rf'\1  {_CURRENTS_FILE_COMMENT}',  text, flags=re.MULTILINE)
+    text = re.sub(r'(^wind_stokes_file\s*=\s*[^\n]*)',   rf'\1  {_WIND_FILE_COMMENT}',  text, flags=re.MULTILINE)
     text = re.sub(r'(^forecast_length\s*=\s*[^\n]*)', rf'\1  {_FORECAST_LEN_COMMENT}',   text, flags=re.MULTILINE)
+    text = re.sub(r'(^particles\s*=\s*[^\n]*)', rf'\1  {_DRIFTER_DFAD_COMMENT}',   text, flags=re.MULTILINE)
 
     with open(configfile, 'w', encoding='utf-8') as f:
         f.write(text)
@@ -322,3 +325,71 @@ def compute_bias_corrections(configfile: str) -> None:
     print(f"  W_clim_mean   = [{W_mean.real:.6f}, {W_mean.imag:.6f}]")
     print(f"  Ust_clim_mean   = [{Ust_mean.real:.6f}, {Ust_mean.imag:.6f}]")
 
+def check_dims_and_variables(ds:xr.Dataset, required_dims = ['time', 'latitude', 'longitude'], 
+                             required_variables = ['uo','vo'], depth = False, stokes = False):
+    required_dims = set(required_dims)
+    required_variables = set(required_variables)
+    if depth:
+        required_dims.add('depth')
+    if stokes: 
+        required_variables |= {'ust', 'vst'}
+
+    missing_dims = required_dims - set(ds.dims)
+    if missing_dims:
+        raise ValueError(f"Dataset is missing required dimensions: {missing_dims}. "
+                         f"Found dimensions: {set(ds.dims)}")
+    
+    missing_variables = required_variables - set(ds.data_vars)
+    if missing_variables:
+        raise ValueError(f"Dataset is missing required variable {missing_variables}")
+
+def load_file_if_exists(choices : dict, file_name):
+    import functions.settings as settings
+    if file_name in choices:
+        ds = xr.open_dataset(choices[file_name])
+    else:
+        file_path = settings.DATA_DIR / file_name
+        if not file_path.is_file():
+            raise FileNotFoundError(f"File doesn't exist at: {file_path}")
+        try:
+            ds = xr.open_dataset(file_path)
+        except Exception as e:
+            raise IOError(f"Couldn't load currents dataset at {file_path}") from e
+    return ds
+def load_currents(currents_file_name: str, startdate: pd.Timestamp, enddate: pd.Timestamp, depth: float | int | None = None):
+    """Selects currents file from list of ['cmems', 'OSCAR', 'climatology', filepath']
+    Checks dims and selects depth if needed
+    returns xr.dataset with dims [time, latitude, longitude]"""
+    import functions.settings as settings
+    import pathlib
+
+    current_choices = { 'cmems': settings.GLORYS_FILE, 'OSCAR': settings.OSCAR_FILE, 'climatology': settings.CLIMATOLOGY_DAILY}
+    ds = load_file_if_exists(current_choices, currents_file_name)
+        
+    check_dims_and_variables(ds)
+    if 'depth' not in ds.dims:
+        pass
+    elif depth is None: 
+        raise ValueError(f"depth is in dimensions but depth not specified, select depth in config_file"
+                         f"Depth Values to select are {ds.depth.values}")
+    else:
+        ds = ds.sel(depth=depth, method='nearest')
+
+    ds = ds.sel(time=slice(startdate, enddate))
+    return ds
+
+def load_wind_stokes(wind_file_name, startdate, enddate, wind = False, stokes= False):
+    import functions.settings as settings
+    current_choices = { 'ERA5': settings.ERA5_FILE}
+    ds = load_file_if_exists(current_choices, wind_file_name)
+    
+    required_variables = set()
+    if wind: 
+        required_variables |= {'uo', 'vo'}
+    if stokes: 
+        required_variables |= {'ust', 'vst'}
+    if not required_variables:
+        raise ValueError("At least one of `wind` or `stokes` must be True")
+    check_dims_and_variables(ds,required_variables= required_variables)
+    ds = ds.sel(time=slice(startdate, enddate))
+    return ds

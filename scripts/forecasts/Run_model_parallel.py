@@ -14,7 +14,7 @@ import functions.settings as settings
 """Method of running the model on given number of threads, one model runs on each thread sectioned by the monthrange above"""
 
 if __name__ == '__main__':
-    config_name = sys.argv[1]
+    config_name =settings.CORE_DIR/'scripts'/'forecasts'/ 'config_files'/ sys.argv[1]
     with open(config_name, 'rb') as f:
         config = tomllib.load(f)
 

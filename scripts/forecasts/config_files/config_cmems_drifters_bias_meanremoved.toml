@@ -10,7 +10,8 @@ enddate = '2025-12-31'
 
 particles = 'drifters'
 dynamical = true
-currents_file = 'cmems'  #options [cmems, OSCAR]
+currents_file = "cmems" #options [cmems, OSCAR, climatology] relative to settings.DATADIR
+wind_stokes_file= "ERA5"  #options [ERA5, filename] relateive to settings.DATA_DIR
 forecast_length = 8 #length of Forecasts in Days. ##only changes runtime of model. 
 persistence = false
 persistence_window = 2

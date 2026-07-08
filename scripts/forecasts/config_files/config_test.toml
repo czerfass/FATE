@@ -2,30 +2,31 @@ output_name = "Test_output"
 parallel_cores = 1
 startdate = "2025-01-9"
 enddate = "2025-01-10"
-particles = "drifters"
+particles = "drifters"  # Options: [dFADs, drifters]
 dynamical = true
-currents_file = "cmems"  #options [cmems, OSCAR]
+currents_file = "climatology"  #options [cmems, OSCAR, climatology, filename] relative to settings.DATADIR
+wind_stokes_file = "ERA5"  #options [ERA5, filename] relateive to settings.DATA_DIR
 forecast_length = 8  #length of Forecasts in Days. ##only changes runtime of model.
 persistence = true
 persistence_window = 2
 Tau = 0.83  # Days
 depth = 15.8101  # Options are: [ 0.494   1.5414  2.6457  3.8195  5.0782  6.4406  7.9296  9.573  11.405 13.4671 15.8101 18.4956 21.5988 25.2114 29.4447, 55.7643, 109.7293]
 bias = true
-wind = true
-stokes_drift = true
+wind = false
+stokes_drift = false
 
 [GLORYs_correction]
 currents = [
-    0.7500658946617874,
-    0.07688651500645462,
+    0.7765960714010934,
+    0.08204293217317053,
 ]
 wind = [
-    -0.0032904952764795867,
-    0.0036322556377549504,
+    0.0,
+    0.0,
 ]
 stokes = [
-    0.7013204626249117,
-    -0.5271799144720897,
+    0.0,
+    0.0,
 ]
 Uo_clim_mean = [
     0.16402496710413644,
@@ -36,10 +37,10 @@ U_dfad_mean = [
     0.04939781745321194,
 ]
 W_clim_mean = [
-    -6.195747398193476,
-    -0.5008575899626073,
+    0.0,
+    0.0,
 ]
 Ust_clim_mean = [
-    -0.08535824544308272,
-    -0.012309099366591001,
+    0.0,
+    0.0,
 ]
