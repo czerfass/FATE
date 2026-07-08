@@ -27,6 +27,10 @@ DRIFTER_GEOFENCED_DATA = DATA_DIR / 'Drifter_cleaned_geofenced_mapped_2026_01.pa
 GLORYS_FILE  = DATA_DIR / 'cmems_2021_2026.nc'
 OSCAR_FILE  = DATA_DIR / 'OSCAR_combined_2021_2026.nc'
 ERA5_FILE   = DATA_DIR / 'ERA5_10m_winds_Stokes_2021_2026.nc' 
+CLIMATOLOGY_MONTHLY = DATA_DIR / 'drifter_monthlymeans_9c26_64bd_a00e_U1780506785300.nc'
+CLIMATOLOGY_DAILY = CLIMATOLOGY_MONTHLY.with_name(f'{CLIMATOLOGY_MONTHLY.stem}{'_daily'}{CLIMATOLOGY_MONTHLY.suffix}')
+## need a check or way to run the computation of climatology 
+## realy need a way to download all files and set up dir in oneshot (config file to set up dir?)
 
 # extra 
 BATHYMETRY_FILE = DATA_DIR / 'bath.nc'

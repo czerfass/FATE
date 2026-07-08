@@ -2,41 +2,54 @@
 This assigns the date of 2024 to the dim of time. need to change to differant years or repeat for multiple years.
 
 """
+import functions.settings as settings
 
-import xarray as xr
-import pandas as pd
-import numpy as np
-import functions.settings as settings 
+def climatology_to_daily(input_file = settings.CLIMATOLOGY_MONTHLY, output_file = settings.CLIMATOLOGY_DAILY, startdate = '2021-01-01', enddate = '2026-01-01'):
+    import xarray as xr
+    import pandas as pd
+    import numpy as np
+    import functions.settings as settings 
 
-ds = xr.open_dataset(settings.DATA_DIR / "drifter_monthlymeans.nc")
+    ds = xr.open_dataset(input_file)
+    print(f'Loaded file: {input_file}')
+    # Rename dimension
+    ds = ds.rename({"ClimatologicalMonth": "time"})
+    startdate = pd.Timestamp(startdate) 
+    enddate = pd.Timestamp(enddate) 
+    buffer = pd.Timedelta(365, 'days')
+    # --- Build multi-year tiled climatology ---
+    # We tile from 2020 through 2026 to ensure full interpolation coverage
+    # at both ends of the 2021-2026 target range
 
-# Rename dimension
-ds = ds.rename({"ClimatologicalMonth": "time"})
+    year_datasets = []
+    for year in range((startdate - buffer).year, (enddate - buffer).year): 
+        ds_year = ds.copy()
+        # Assign mid-month timestamps for this year
+        clim_time = pd.date_range(f"{year}-01-01", periods=12, freq="MS") + pd.Timedelta(days=14)
+        ds_year["time"] = clim_time
+        year_datasets.append(ds_year)
 
-# --- Build multi-year tiled climatology ---
-# We tile from 2020 through 2026 to ensure full interpolation coverage
-# at both ends of the 2021-2026 target range
+    # Concatenate all years into one continuous dataset
+    ds_tiled = xr.concat(year_datasets, dim="time")
 
-year_datasets = []
-for year in range(2020, 2027): 
-    ds_year = ds.copy()
-    # Assign mid-month timestamps for this year
-    clim_time = pd.date_range(f"{year}-01-01", periods=12, freq="MS") + pd.Timedelta(days=14)
-    ds_year["time"] = clim_time
-    year_datasets.append(ds_year)
+    # Daily target time: 2021-01-01 through 2026-01-01 inclusive
+    daily_time = pd.date_range(startdate, enddate, freq="D")
 
-# Concatenate all years into one continuous dataset
-ds_tiled = xr.concat(year_datasets, dim="time")
+    # Interpolate
+    ds_daily = ds_tiled.interp(time=daily_time)
+    ds_daily = ds_daily.rename({"U": "uo", "V": "vo"})
+    ds_daily = ds_daily.transpose('time', 'latitude', 'longitude')
 
-# Daily target time: 2021-01-01 through 2026-01-01 inclusive
-daily_time = pd.date_range("2021-01-01", "2026-01-01", freq="D")
+    ds_daily.to_netcdf(output_file)
+    print(f'Saved interpolated Daily values to { output_file}')
 
-# Interpolate
-ds_daily = ds_tiled.interp(time=daily_time)
-ds_daily = ds_daily.rename({"U": "uo", "V": "vo"})
-ds_daily = ds_daily.transpose('time', 'latitude', 'longitude')
+if __name__ == '__main__':
+    import argparse
+    args = argparse.ArgumentParser(description= 'Interpolates monthly climatology values onto daily values')
+    args.add_argument('--input', help="Input monthly climatology file", default=settings.CLIMATOLOGY_MONTHLY)
+    args.add_argument('--output', help="Output daily climatology file", default=settings.CLIMATOLOGY_DAILY)
+    args.add_argument('--startdate', help="Output daily climatology file", default='2021-01-01')
+    args.add_argument('--enddate', help="Output daily climatology file", default='2026-01-01')
+    args = args.parse_args()
 
-ds_daily.to_netcdf(settings.DATA_DIR / "drifter_climatology_daily_values.nc")
-
-
-
+    climatology_to_daily(input_file= args.input , output_file= args.output, startdate = args.startdate , enddate= args.enddate)

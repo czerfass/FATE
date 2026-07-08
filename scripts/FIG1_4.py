@@ -120,7 +120,7 @@ def FIG2():
     nyears = (data.Time.max() - data.Time.min()).total_seconds()/3600/24/365
     longlist = data.copy()
 
-    climat = xr.open_dataset(settings.DATA_DIR / r"drifter_monthlymeans_9c26_64bd_a00e_U1780506785300.nc")
+    climat = xr.open_dataset(settings.CLIMATOLOGY_MONTHLY)
     climat = climat.rename({"latitude" : "lat", "longitude": "lon", "U": "uo", "V": "vo"}) #eU and eV are errors
     lat_range = np.arange(min(data.lats), max(data.lats), 0.1)
     lon_range = np.arange(min(data.lons), max(data.lons), 0.1)
