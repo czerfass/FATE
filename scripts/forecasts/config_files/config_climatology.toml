@@ -1,17 +1,17 @@
 output_name = "Test_output"
-parallel_cores = 1
-startdate = "2025-01-9"
-enddate = "2025-01-10"
-particles = "drifters"  # Options: [dFADs, drifters]
+parallel_cores = 10
+startdate = "2022-01-01"
+enddate = "2025-12-31"
+particles = "dFADs"  # Options: [dFADs, drifters]
 dynamical = true
-currents_file = "climatology"  #options [cmems, OSCAR, climatology, filename] relative to settings.DATADIR
-wind_stokes_file = "ERA5"  #options [ERA5, filename] relateive to settings.DATA_DIR
+currents_file = "climatology"  #options [cmems, OSCAR, climatology, filename] filename relative to settings.DATADIR
+wind_stokes_file = "ERA5"  #options [ERA5, filename] filename relateive to settings.DATA_DIR
 forecast_length = 8  #length of Forecasts in Days. ##only changes runtime of model.
-persistence = true
+persistence = false 
 persistence_window = 2
 Tau = 0.83  # Days
 depth = 15.8101  # Options are: [ 0.494   1.5414  2.6457  3.8195  5.0782  6.4406  7.9296  9.573  11.405 13.4671 15.8101 18.4956 21.5988 25.2114 29.4447, 55.7643, 109.7293]
-bias = true
+bias = false
 wind = false
 stokes_drift = false
 
