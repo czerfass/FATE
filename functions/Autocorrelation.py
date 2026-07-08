@@ -112,7 +112,7 @@ class Trajectory:
                 t_split,
                 lat_split,
                 lon_split)]
-    def split_trajectory_at_time_interp(self, t: pd.Timestamp, dt: int) -> list:
+    def split_trajectory_at_time_interp(self, t: pd.Timestamp, dt: int) -> tuple["Trajectory", "Trajectory"]:
         """
         Split trajectory into two parts at a given timestamp t.
         The split time will appear in both segments.

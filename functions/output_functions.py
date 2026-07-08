@@ -2,6 +2,7 @@ import pandas as pd
 import numpy as np 
 import statsmodels.formula.api as smf 
 import geopandas as gpd
+from functions.Autocorrelation import Trajectory
 
 def add_starttime(fc):
     fc = fc.copy()
@@ -318,9 +319,9 @@ def forecast_csv_parquet(fc: pd.DataFrame):
     result = result.reset_index(drop = False, names  = 'BuoyName')
     return result
 
-def traj_from_dFAD_startdate(forecast_df:pd.DataFrame, BuoyName: str, starttime:pd.Timestamp|int ):
+def traj_from_dFAD_startdate(forecast_df:pd.DataFrame, BuoyName: str, starttime:pd.Timestamp|int ) ->Trajectory:
     from shapely.geometry import LineString 
-    from functions.Autocorrelation import dFAD_trajectry
+    from functions.Autocorrelation import Trajectory, dFAD_trajectry
     from functions.funcs import Add_x_y_speed_collums_TimeStamp, add_distance_collumns, add_delta_time_collums
     forecast_df = forecast_df[forecast_df.BuoyID == BuoyName]
     if type(starttime) is int: 
@@ -335,6 +336,11 @@ def traj_from_dFAD_startdate(forecast_df:pd.DataFrame, BuoyName: str, starttime:
     df_parquet = add_delta_time_collums(df_parquet)
     df_parquet = Add_x_y_speed_collums_TimeStamp(df_parquet)
     traj = dFAD_trajectry(df_parquet, 0, geometry= 'geometry')
+    # pad traj u,v with an extra time 
+    u0  = np.array([traj.u[0]])
+    v0  = np.array([traj.v[0]])
+    traj.u = np.concat([u0, np.array(traj.u)])
+    traj.v = np.concat([v0, np.array(traj.v)])
     return traj
 
         
