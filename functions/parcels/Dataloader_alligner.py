@@ -273,6 +273,7 @@ def compute_bias_corrections(configfile: str) -> None:
     _depth_cols = {
         0.494:    ('mapped_u_1',   'mapped_v_1'),
         5.0782:   ('mapped_u_5',   'mapped_v_5'),
+        15.8101:  ('mapped_u'  ,   'mapped_v'),
         29.4447:  ('mapped_u_30',  'mapped_v_30'),
         55.7643:  ('mapped_u_55',  'mapped_v_55'),
         109.7293: ('mapped_u_110', 'mapped_v_110'),

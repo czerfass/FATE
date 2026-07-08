@@ -64,17 +64,17 @@ def Run_model_dynamical(startdate:pd.Timestamp, enddate:pd.Timestamp, monthindex
     if usewinds or stokes_drift:
         era5 = load_wind_stokes(config['wind_stokes_file'], startdate, enddate +forecast_length, wind = usewinds, stokes= stokes_drift)
         era5i = era5.interp_like(cmems)
-
-    corr          = config['GLORYs_correction']
-    m             = corr['currents'][0]      + corr['currents'][1]*1j
-    n             = corr['wind'][0]          + corr['wind'][1]*1j
-    s             = corr['stokes'][0]        + corr['stokes'][1]*1j
-    Uo_clim_mean  = corr['Uo_clim_mean'][0]  + corr['Uo_clim_mean'][1]*1j
-    Ust_clim_mean = corr['Ust_clim_mean'][0] + corr['Ust_clim_mean'][1]*1j
-    W_clim_mean   = corr['W_clim_mean'][0]   + corr['W_clim_mean'][1]*1j
-    U_dfad_mean   = corr['U_dfad_mean'][0]   + corr['U_dfad_mean'][1]*1j
-    W   = era5i.uo  + era5i.vo*1j  if usewinds     else 0
-    Ust = era5i.ust + era5i.vst*1j if stokes_drift else 0
+    if config['bias'] or stokes_drift or usewinds:
+        corr          = config['GLORYs_correction']
+        m             = corr['currents'][0]      + corr['currents'][1]*1j
+        n             = corr['wind'][0]          + corr['wind'][1]*1j
+        s             = corr['stokes'][0]        + corr['stokes'][1]*1j
+        Uo_clim_mean  = corr['Uo_clim_mean'][0]  + corr['Uo_clim_mean'][1]*1j
+        Ust_clim_mean = corr['Ust_clim_mean'][0] + corr['Ust_clim_mean'][1]*1j
+        W_clim_mean   = corr['W_clim_mean'][0]   + corr['W_clim_mean'][1]*1j
+        U_dfad_mean   = corr['U_dfad_mean'][0]   + corr['U_dfad_mean'][1]*1j
+        W   = era5i.uo  + era5i.vo*1j  if usewinds     else 0
+        Ust = era5i.ust + era5i.vst*1j if stokes_drift else 0
     if config['bias'] == True:
         Uo  = m*(Uo - Uo_clim_mean) + n*(W - W_clim_mean) + s*(Ust - Ust_clim_mean) + U_dfad_mean
     else:
@@ -103,6 +103,8 @@ def Run_model_dynamical(startdate:pd.Timestamp, enddate:pd.Timestamp, monthindex
         persistencewindow = persistencewindow
     )
     dFADs = loader.dFADs.reset_index(drop=True)
+    if dFADs.empty:
+        return
     dFADs["TimeStamp"] = pd.to_datetime(dFADs["TimeStamp"])
 
     # Encode BuoyName as a stable integer using globally sorted unique names.
