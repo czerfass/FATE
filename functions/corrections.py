@@ -45,6 +45,10 @@ def Regression3(data, U='U', Uo='Uo', W='W', Ust='Ust'):
 
 
 def calc_R_anything(U, W):
+    """
+    u(u,v) 
+    U = u + iv , W = u + iv 
+    """
     U = U - np.mean(U)
     W = W - np.mean(W)
     num = np.mean(np.conjugate(U)*W)

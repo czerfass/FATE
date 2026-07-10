@@ -185,7 +185,7 @@ def add_distance_collumns(data = gpd.GeoDataFrame)-> gpd.GeoDataFrame:
     data["y_km"] = y_distkms
     data["xy_km"] = xy_distkms
 
-    heading = np.atan(delx_long/dely_long)
+    heading = np.arctan2(delx_long, dely_long)
     delx_long = np.cos(heading)
     dely_long = np.sin(heading)
 

@@ -344,3 +344,79 @@ def traj_from_dFAD_startdate(forecast_df:pd.DataFrame, BuoyName: str, starttime:
     return traj
 
         
+def Select_dFAD(dFADs: gpd.GeoDataFrame, index: int):
+    """Selects BuoyID via user input"""
+    max_index = dFADs.index.max()
+    valid_index = False
+    i = 0
+    while not valid_index:
+        if index is None:
+            index = input(f'Select which dFAD index\n choose 0-{max_index}\n')
+        index = int(index)
+        if not (0 <= index <= max_index):
+            print(f'index {index} is out of range')
+            index = None
+        else:
+            dFAD = dFADs.iloc[index]
+            valid_index = True
+            if len(dFAD) == 0:
+                print(f'dFAD with index {index} is missing')
+                index = None
+                valid_index = False                      
+        i += 1
+        if i > 100:
+            raise ValueError("Too many attempts, couldn't find dFAD")
+    return index
+
+
+def Select_starttime(forecasts: pd.DataFrame, BuoyName: int, starttime: int | None = None, starttimes: list | None = None):
+    if starttimes is None:
+        fc_dFAD = forecasts[forecasts.BuoyID == BuoyName]
+        starttimes = fc_dFAD[fc_dFAD.leadtime == 0].starttime.to_list()
+
+    n_starttimes = len(starttimes) - 1
+    valid_starttime = False
+    while not valid_starttime:
+        if starttime is None:
+            for i, time in enumerate(starttimes):
+                print(f'{i}) {time}')
+            starttime = input(f'Select which starttime \n choose 0-{n_starttimes} \n')
+            starttime = int(starttime)
+        if not (0 <= starttime <= n_starttimes):
+            print(f'Starttime {starttime} is out of range')
+            starttime = None
+        else:
+            valid_starttime = True
+    return starttime
+
+
+def Querry_IDs_startdates(dFADs: gpd.GeoDataFrame, forecasts: pd.DataFrame, index: int | None = None, starttime: int | None = None):
+    """Selects BuoyID and startdate based on user inputs or predetermined values"""
+    has_starttimes = False
+    while not has_starttimes:
+        index = Select_dFAD(dFADs, index)
+
+        dFAD = dFADs.iloc[index]
+        BuoyName = dFAD.BuoyName
+        print(f'Selected: {BuoyName}')
+
+        fc_dFAD = forecasts[forecasts.BuoyID == BuoyName]
+        starttimes = fc_dFAD[fc_dFAD.leadtime == 0].starttime.to_list()
+
+        if len(starttimes) == 0:
+            print(f'No starttimes found for dFAD {BuoyName}, please select another.')
+            index = None     
+            starttime = None 
+            continue          
+
+        has_starttimes = True
+        starttime = Select_starttime(forecasts, BuoyName, starttime=starttime, starttimes=starttimes)
+
+        print(f'Chosen dFAD: {BuoyName}')
+        print(f'Chosen starttime: {starttime}) {starttimes[starttime]}')
+
+    return index, starttime
+    
+    
+
+    

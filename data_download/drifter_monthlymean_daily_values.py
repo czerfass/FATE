@@ -22,7 +22,7 @@ def climatology_to_daily(input_file = settings.CLIMATOLOGY_MONTHLY, output_file 
     # at both ends of the 2021-2026 target range
 
     year_datasets = []
-    for year in range((startdate - buffer).year, (enddate - buffer).year): 
+    for year in range((startdate - buffer).year, (enddate + buffer).year): 
         ds_year = ds.copy()
         # Assign mid-month timestamps for this year
         clim_time = pd.date_range(f"{year}-01-01", periods=12, freq="MS") + pd.Timedelta(days=14)
@@ -42,6 +42,10 @@ def climatology_to_daily(input_file = settings.CLIMATOLOGY_MONTHLY, output_file 
 
     ds_daily.to_netcdf(output_file)
     print(f'Saved interpolated Daily values to { output_file}')
+    print(f"time: {ds_daily.time.values.min()} to {ds_daily.time.max().values}")
+    for var in ds_daily.data_vars:
+        n_nans = ds_daily[var].isnull().sum().item()
+        print(f"{var}: {n_nans} NaNs")
 
 if __name__ == '__main__':
     import argparse
