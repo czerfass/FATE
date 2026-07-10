@@ -10,7 +10,6 @@ import tomllib
 import sys 
 
 """Genrates Regression for forecast errors. Error(qauntile, leadtime, initial_speed_dif, latitude)
-
 """
 
 
@@ -36,11 +35,12 @@ def calc_quantile_regression(fc:pd.DataFrame, ds:gpd.GeoDataFrame, output_locati
     merged["speed"] = np.sqrt(merged.x_speed**2 + merged.y_speed**2)
     merged = opf.calc_intial_speed_dif(merged)
     merged = opf.calc_iniial_lat(merged)
+    merged = opf.calc_intial_dFAD_var(merged, longlist, window = 30 , center = False)
 
-    output = opf.quantile_regression(merged)
+    output = opf.quantile_regression(merged, use_var=False)
     output.to_netcdf(output_location)
     print(f'saved qunatile regression to {output_location}')
-
+#### Write quantile regression tests to quantify errors
 
 if __name__ == '__main__':
 

@@ -624,7 +624,6 @@ def Column_to_List(data, column:str, idlist = False):
         return long_list, ids 
     return long_list
 
-
 def Filter_geometry_obj(row):
     """Removes the same gps points from the bad speed points"""
     coords = np.asarray(row.geometry.coords)
@@ -996,7 +995,6 @@ def Add_interp_currents(data: gpd.GeoDataFrame, vo:xr.Dataset, uo:xr.Dataset, ta
     data["mapped_u"+tag] = mapped_us
     return data
 
-
 def Query_dFAD_inclusive(dFAD_ds:gpd.GeoDataFrame, 
                         BuoyID = None | str, 
                         starttime = None | str, endtime = None | str, 
@@ -1034,7 +1032,6 @@ def Query_dFAD_inclusive(dFAD_ds:gpd.GeoDataFrame,
             subset = subset[(subset.maxlat >= lat_min) & (subset.minlat <= lat_max)]
     return subset
 
-
 def Query_longlist(dFADs_ds: pd.DataFrame,
                    BuoyID:  str | None = None,
                    Time1:   str | pd.Timestamp | None = None, 
@@ -1061,4 +1058,19 @@ def Query_longlist(dFADs_ds: pd.DataFrame,
 
     return subset.reset_index(drop=True)
 
-
+def calc_varts(dFADs_longlist:pd.DataFrame, window = 30, center = False)-> pd.DataFrame:
+    """Produces a time series of varaince of dFADs velocities 
+    Averages variance (sigma_u**2 + sigma_v**2) of dFADs speeds each day
+    Takes a rolling average with window size 30, 
+    Centered = False (default) uses previous 30 days of vars, True centers it """
+    def calc_var(group):
+        return group.x_speed.var() + group.y_speed.var()
+    longlist = dFADs_longlist.copy()
+    longlist['day'] = longlist.Time.dt.date
+    varts = longlist.groupby('day', observed = False).apply(calc_var, include_groups=False).reset_index(name = 'var')
+    varts['day'] = pd.to_datetime(varts['day'])
+    days = pd.date_range(varts.day.min(), varts.day.max(), freq=pd.Timedelta(1, 'Day'))
+    varts = varts.set_index('day')
+    varts = varts.reindex(varts.index.union(days)).interpolate(method = 'time').reindex(days).reset_index(names = 'day')
+    varts['var_rolling'] = varts['var'].rolling(window, 10, center = center).mean()
+    return varts

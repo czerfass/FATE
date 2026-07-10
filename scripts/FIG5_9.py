@@ -411,7 +411,7 @@ def FIG6(): # FIG 6
     fig.tight_layout()
     output_name  = plot_outputpath / 'FIG6.pdf'
     fig.savefig(output_name)
-    print(f'Figure5 Saved to: {output_name}')
+    print(f'Figure6 Saved to: {output_name}')
 
 def FIG7(): #produces figure 7
     ## loading the data
@@ -432,6 +432,7 @@ def FIG7(): #produces figure 7
     merged["speed"] = np.sqrt(merged.x_speed**2 + merged.y_speed**2)
     merged = opf.calc_intial_speed_dif(merged)
     merged = opf.calc_iniial_lat(merged)
+    merged = opf.calc_intial_dFAD_var(merged, longlist, window = 30, center = False)
     # Data setup for figures 7+ (binned error analysis)
     outputs = xr.load_dataset(output_data)
 
@@ -465,7 +466,8 @@ def FIG7(): #produces figure 7
     # need to to get the larget intercelts from the regression
     q  = outputs.sel(leadtime = target_leadtime, q=target_quantile,  method = 'nearest')      
 
-    centers['predicted_errors'] =q.Intercept.values + q.initial_speed_dif_mag.values*centers.initial_speed_dif_mag + q.initial_lat.values*centers.initial_lat
+    centers['predicted_errors'] =(q.Intercept.values + q.initial_speed_dif_mag.values*centers.initial_speed_dif_mag 
+                                  + q.initial_lat.values*centers.initial_lat)
     centers_stacked = pd.merge(centers, stacked, on = [ 'lat_bin', 'speed_bin'], how = 'left')
     centers_stacked['error'] = centers_stacked.error_km - centers_stacked.predicted_errors
     centers_stacked[['lat_bin' , 'speed_bin', 'error']]
@@ -535,6 +537,11 @@ def FIG9():
     cmems = xr.open_dataset(settings.DATA_DIR / 'cmems_monthly.nc')
     dFADs = gpd.read_parquet(settings.dFAD_DATA)
     longlist = funcs.generate_longlist(dFADs)
+    Forecast_data = settings.FORECAST_DIR / 'cmems_bias_pers_meanremoved_2026.csv'
+    fc = pd.read_csv(Forecast_data)
+    fc = opf.Prime_forecast_dataframe(fc)
+    merged = opf.merged_dataframe_add_all_columns(fc, dFADs)
+    qdata = xr.load_dataset(settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026.nc')
     # clim = xr.load_dataset(settings.DATA_DIR / 'drifter_monthlymeans_9c26_64bd_a00e_U1780506785300.nc')
     # clim = clim.sel(latitude = 5, longitude = -163.6, method= 'Nearest')
     # breakpoint()
@@ -545,14 +552,22 @@ def FIG9():
     # loading data
     merged["startday"] = merged.groupby(['BuoyID', 'starttime'], observed= False)['starttime'].transform('first')
     merged['startday'] = merged['startday'].dt.date
+    #merged = opf.calc_intial_dFAD_var(merged, longlist)
     bins = np.linspace(0,8*24,2*24+1)
     merged["lead_bins"] = pd.cut(merged["leadtime"], bins)
     binlist = merged["lead_bins"].unique()
-    a  =binlist[7]
+    a  =binlist[18] ## was using binlist[7] which is 24 hours but stated it was 72 hours
     fclt =  merged.groupby('lead_bins', observed= False).get_group(a).copy() 
-    fclt_daily = fclt.groupby('startday', observed= False)['error_km'].mean()
+    fclt_daily = fclt.groupby('startday', observed= False)['error_km'].quantile(0.7)
     fclt_daily = fclt_daily.to_frame(name ='error_km').reset_index()
     fclt_daily['error30day'] = fclt_daily['error_km'].rolling(30,1,center = True).mean()
+    ##calcuating expected error at 72 hours 
+    qdata72 = qdata.sel(leadtime = 70, q= 0.7, method = 'nearest')
+    fclt['error_km72'] = (qdata72.Intercept.values + qdata72.initial_speed_dif_mag.values*fclt['initial_speed_dif_mag'] + 
+                          qdata72.initial_lat.values*fclt['initial_lat'] +qdata72.var_rolling.values*fclt['var_rolling'])
+    fclt_daily_expect = fclt.groupby('startday', observed= False)['error_km72'].mean()
+    fclt_daily_expect = fclt_daily_expect.to_frame(name = 'error_km').reset_index()
+    fclt_daily_expect['error_km72_30day'] = fclt_daily_expect['error_km'].rolling(30,1,center = True).mean()
 
     fclt_daily['starttime'] = pd.to_datetime(fclt_daily.startday)
     fclt_daily['month'] = fclt_daily.starttime.dt.month
@@ -612,6 +627,7 @@ def FIG9():
     ax0b = ax0.twinx()
     ax0.plot(varts.startday, varts.var30day , label = r'30 Day mean dFAD $\sigma^2$')
     ax0b.plot(fclt_daily.startday, fclt_daily.error30day, color = 'k', label = '30 day mean Forecast error')
+    ax0b.plot(fclt_daily_expect.startday, fclt_daily_expect.error_km72_30day, color = 'g', label = '30 day mean predicted error')
     ax0.set(ylabel = r'$\sigma ^2$',xlim = [pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01')])
     #ax0.tick_params(labelrotation = 45)
     for d in pd.to_datetime(['2022-01-01', '2023-01-01', '2024-01-01', '2025-01-01']):

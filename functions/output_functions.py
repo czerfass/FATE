@@ -175,31 +175,43 @@ def inital_current_var(merged,sufix = None):
     mergedvar = pd.merge(merged, varts, how = "left",on =  "startday")
     return mergedvar
 
+def calc_intial_dFAD_var(merged:pd.DataFrame, dFADs_longlist:pd.DataFrame, window = 30, center = False):
+    from functions.funcs import calc_varts
+    varts = calc_varts(dFADs_longlist=dFADs_longlist, window = window, center = center)
+    merged = merged.copy()
+    merged['startday'] = merged['starttime'].dt.normalize()
+    varts = varts.rename(columns={'day': 'startday'})
+    merged = pd.merge(merged, varts[['startday', 'var', 'var_rolling']], on='startday', how='left')
+    return merged
 
 
-def quantile_regreession_oneleatime_and_q(data, q):
+def quantile_regreession_oneleatime_and_q(data, q, use_var=False):
     """Data is at one specific leadtiem, q is what quantile (0-1)"""
-    model = smf.quantreg("error_km ~ initial_speed_dif_mag + initial_lat", data)
+    formula = "error_km ~ initial_speed_dif_mag + initial_lat"
+    if use_var:
+        formula += " + var_rolling"
+    model = smf.quantreg(formula, data)
     model = model.fit(q=q)
     return model
 
-def quantile_regression_one_leadtime(data,qstep = 0.1):
+def quantile_regression_one_leadtime(data, qstep=0.1, use_var=False):
     """ Calcuates all q for within that range. 
     Data has to already be filtered to one leadtime"""
     qrange = np.arange(0,1,qstep)
     qrange = qrange[1:]
     rows = []
     for q in qrange:
-        model = quantile_regreession_oneleatime_and_q(data,q)
+        model = quantile_regreession_oneleatime_and_q(data, q, use_var=use_var)
         model = model.params.to_frame().T
         model["q"] = q
         rows.append(model)
     output = pd.concat(rows, ignore_index=True)
     return output
 
-def quantile_regression(data, qstep = 0.1, timestep =4):
+def quantile_regression(data, qstep=0.1, timestep=4, use_var=False):
     """calcs regression based on initial speed differance and latitude from forecasts
     Used 'Generate_qunatiles.py' and to make fig 5 in the paper
+    use_var: if True, includes var_rolling as an additional predictor
     """
     import xarray as xr
 
@@ -214,11 +226,13 @@ def quantile_regression(data, qstep = 0.1, timestep =4):
 
     # store actual leadtime hours (upper edge of each bin) as the coordinate
     # so that outputs.sel(leadtime=72) correctly finds the 72-hour bin
+    # var_rolling is always written (0 when use_var=False) so the netCDF schema is stable
     op = xr.Dataset(
         {
             "Intercept": (["leadtime", "q"], np.full((len(bins), len(qrange)), np.nan)),
             "initial_speed_dif_mag": (["leadtime", "q"], np.full((len(bins), len(qrange)), np.nan)),
             "initial_lat": (["leadtime", "q"], np.full((len(bins), len(qrange)), np.nan)),
+            "var_rolling": (["leadtime", "q"], np.zeros((len(bins), len(qrange)))),
         },
         coords={"leadtime": bins.astype(float), "q": qrange}
     )
@@ -232,12 +246,14 @@ def quantile_regression(data, qstep = 0.1, timestep =4):
         bin_idx = bin_idx[0]
         print(bin)
         lt_bin = data.query('lead_bin == @bin')
-        output = quantile_regression_one_leadtime(lt_bin, qstep=qstep)
+        output = quantile_regression_one_leadtime(lt_bin, qstep=qstep, use_var=use_var)
         for _, row in output.iterrows():
             q_idx = np.where(qrange == row["q"])[0][0]
             op["Intercept"].values[bin_idx, q_idx] = row["Intercept"]
             op["initial_speed_dif_mag"].values[bin_idx, q_idx] = row["initial_speed_dif_mag"]
             op["initial_lat"].values[bin_idx, q_idx] = row["initial_lat"]
+            if use_var:
+                op["var_rolling"].values[bin_idx, q_idx] = row["var_rolling"]
 
     return op
 
@@ -261,10 +277,12 @@ def merged_dataframe_add_all_columns(forecast:pd.DataFrame, dFAD:gpd.GeoDataFram
     from functions.funcs import generate_longlist
     longlist = generate_longlist(dFAD, extra_columns= ['mapped_u', 'mapped_v'])
     longlist = longlist.rename(columns = {'mapped_u':'u_mapped', 'mapped_v': 'v_mapped'})
+    forecast["Time"] = pd.to_datetime(forecast["Time"])
     merged  = merge_forecast_true(forecast, longlist)
     merged =  add_starttime(merged)
     merged =  calc_iniial_lat(merged)
     merged =  calc_intial_speed_dif(merged)
+    merged = calc_intial_dFAD_var(merged, longlist)
     merged = merged.sort_values(['BuoyID', 'starttime', 'Time']).reset_index(drop = True)
 
     return merged
