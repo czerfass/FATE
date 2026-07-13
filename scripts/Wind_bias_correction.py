@@ -144,6 +144,12 @@ if __name__ == '__main__':
     z_wind  = Calc_Z(longlist.W, longlist.U)
     print(f'  Z coef:  {z_wind:+.4f}  |  {np.abs(z_wind):.3f} @ {np.angle(z_wind, deg=True):.1f} deg')
     print()
+    print('STOKES')
+    r_stokes = calc_R_anything(longlist.U, longlist.Ustokes)
+    print(f'  R (raw): |R|={np.abs(r_stokes):.3f}, angle={np.angle(r_stokes, deg=True):.1f} deg')
+    z_stokes  = Calc_Z(longlist.W, longlist.U)
+    print(f'  Z coef:  {z_stokes:+.4f}  |  {np.abs(z_stokes):.3f} @ {np.angle(z_stokes, deg=True):.1f} deg')
+    print()
 
     print('--- GLORYS - STOKES Regression---')
     coef = Regression(longlist, Uo = 'Uo_30', W = 'Ustokes')

@@ -432,6 +432,7 @@ def FIG4():
     ax.plot(cohr.index*3600*24, cohr.cohr_v, label ='Meridional')
     ax.fill_between(cohr.index*3600*24, cohr.cohr_v_025, cohr.cohr_v_975, alpha=0.25, linewidth=0)
     ax.set(xlabel = r'Frequency [$Day^{-1}$]', ylabel = 'Coherence', title= 'Coherence Between dFAD and Modeled Velocities')
+    ax.set_xscale('log')
     ax.legend()
     
     FIG_COHER_NAME  = settings.FIGURES_PAPER_DIR / 'FIG4.pdf'
