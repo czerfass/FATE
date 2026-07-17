@@ -22,6 +22,8 @@ import functions.settings as settings
 import xarray as xr
 import functions.plotting as plot
 
+FILE_FORMAT = 'pdf'  # default output format, overridden via --png CLI flag
+
 
 def FIG1():
     print('Starting FIG1')
@@ -108,8 +110,8 @@ def FIG1():
     ax = plot.plot_NWPs(ax, dataNWR, Palmyra= True, Kingman= False)
     # ax.legend(loc='upper center', bbox_to_anchor=(3.2/7, 0.02),
     #           fancybox=True, shadow=True, ncol=3)
-    FIG1filename = settings.FIGURES_PAPER_DIR / "FIG1.pdf"
-    fig.savefig(FIG1filename , format = 'pdf')
+    FIG1filename = settings.FIGURES_PAPER_DIR / f"FIG1.{FILE_FORMAT}"
+    fig.savefig(FIG1filename, format=FILE_FORMAT)
     print(f'saved Figure 1 to : {FIG1filename}')
 
 def FIG2():
@@ -243,9 +245,9 @@ def FIG2():
     fig.tight_layout()
     ax.text(-0.1, 1.1, 'a)', transform=ax.transAxes, fontsize=12, va='top')
     ax1.text(-0.1, 1.1, 'b)', transform=ax1.transAxes, fontsize=12, va='top')
-    FIG2name = settings.FIGURES_PAPER_DIR / 'FIG2.pdf'
+    FIG2name = settings.FIGURES_PAPER_DIR / f'FIG2.{FILE_FORMAT}'
 
-    fig.savefig(FIG2name, format = 'pdf')
+    fig.savefig(FIG2name, format=FILE_FORMAT)
     print(f'saved Figure 1 to : {FIG2name}')
 
 def FIG3():
@@ -377,8 +379,8 @@ def FIG3():
     shared_ax.tick_params(labelcolor='none',top=False, bottom=False, left=False, right=False)
     fig.tight_layout()
 
-    FIG3_name  = settings.FIGURES_PAPER_DIR / 'FIG3.pdf'
-    fig.savefig(FIG3_name)
+    FIG3_name  = settings.FIGURES_PAPER_DIR / f'FIG3.{FILE_FORMAT}'
+    fig.savefig(FIG3_name, format=FILE_FORMAT)
     print(f'FIG3 saved to: {FIG3_name}')
 
 def FIG_appendex(): 
@@ -411,8 +413,8 @@ def FIG_appendex():
     ax1.get_legend().remove()
     ax1.set_title(f'Drifters within dFAD Geofenced Area')
 
-    FIG_appendex_name = settings.FIGURES_PAPER_DIR/'Appendex1.pdf'
-    fig.savefig(FIG_appendex_name)
+    FIG_appendex_name = settings.FIGURES_PAPER_DIR/f'Appendex1.{FILE_FORMAT}'
+    fig.savefig(FIG_appendex_name, format=FILE_FORMAT)
     print(f'FIG Appendex 1 saved to : {FIG_appendex_name}')
 
 def FIG4():
@@ -435,8 +437,8 @@ def FIG4():
     ax.set_xscale('log')
     ax.legend()
     
-    FIG_COHER_NAME  = settings.FIGURES_PAPER_DIR / 'FIG4.pdf'
-    fig.savefig(FIG_COHER_NAME)
+    FIG_COHER_NAME  = settings.FIGURES_PAPER_DIR / f'FIG4.{FILE_FORMAT}'
+    fig.savefig(FIG_COHER_NAME, format=FILE_FORMAT)
     print(f'FIG4 saved to : {FIG_COHER_NAME}')
 
 if __name__ == '__main__':
@@ -453,8 +455,11 @@ if __name__ == '__main__':
     parser.add_argument('targets', nargs='*',choices=all_targets, 
                         metavar='TARGET',
                         help=f'Figures/tables to produce. Choices: {all_targets}. Defaults to all if omitted.')
+    parser.add_argument('--png', action='store_true',
+                        help='Save figures as PNG instead of PDF (default: PDF).')
     
     args = parser.parse_args()
+    FILE_FORMAT = 'png' if args.png else 'pdf'
     targets  = args.targets if args.targets else all_targets
     for target in targets: 
         func_maps[target]()

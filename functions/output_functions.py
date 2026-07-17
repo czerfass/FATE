@@ -47,7 +47,46 @@ def haversine_df(df, lat1='lat1', lon1='lon1', lat2='lat2', lon2='lon2', radius=
     c = 2 * np.arcsin(np.sqrt(a))
 
     return radius * c
- 
+
+def haversine_df_with_negetive(df, lat1='lat1', lon1='lon1', lat2='lat2', lon2='lon2', radius=6371):
+    """
+    Compute signed zonal (dx) and meridional (dy) displacement in km.
+
+    Each component is computed by isolating one axis at a time using the
+    Haversine formula, then applying the sign of the coordinate difference:
+      - dx: positive = eastward,  negative = westward
+      - dy: positive = northward, negative = southward
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+    lat1, lon1, lat2, lon2 : str
+        Column names for start and end coordinates (degrees)
+    radius : float
+        Earth radius in km (default 6371 km)
+
+    Returns
+    -------
+    dx, dy : tuple of numpy.ndarray
+        Signed zonal and meridional displacements in km
+    """
+    lat1_r = np.radians(df[lat1].values)
+    lon1_r = np.radians(df[lon1].values)
+    lat2_r = np.radians(df[lat2].values)
+    lon2_r = np.radians(df[lon2].values)
+
+    # dy: meridional — vary latitude only, hold longitude fixed
+    dlat = lat2_r - lat1_r
+    a_y = np.sin(dlat / 2)**2
+    dy = radius * 2 * np.arcsin(np.sqrt(a_y)) * np.sign(df[lat2].values - df[lat1].values)
+
+    # dx: zonal — vary longitude only, hold latitude fixed at lat1
+    dlon = lon2_r - lon1_r
+    a_x = np.cos(lat1_r)**2 * np.sin(dlon / 2)**2
+    dx = radius * 2 * np.arcsin(np.sqrt(a_x)) * np.sign(df[lon2].values - df[lon1].values)
+
+    return dx, dy
+
 def calculate_rmse(group, column = 'error_km'):
     """Calcuates RMSE, 
     USE:  ds.groupby('leadtime', observed = False).appy(calculate_rmse)"""
@@ -184,45 +223,60 @@ def calc_intial_dFAD_var(merged:pd.DataFrame, dFADs_longlist:pd.DataFrame, windo
     merged = pd.merge(merged, varts[['startday', 'var', 'var_rolling']], on='startday', how='left')
     return merged
 
+def calc_pinball_loss(y_actual, y_pred, q):
+    """Calculate pinball (quantile) loss: rho_q(u) = u * (q - I(u<0))
+    where u = y_actual - y_pred"""
+    residuals = y_actual - y_pred
+    # Pinball loss: q * max(u, 0) + (1-q) * max(-u, 0)
+    pinball = q * np.maximum(residuals, 0) + (1 - q) * np.maximum(-residuals, 0)
+    return pinball.mean()
 
-def quantile_regreession_oneleatime_and_q(data, q, use_var=False):
+def quantile_regreession_oneleatime_and_q(data, q, use_var=False, use_lat=True, use_speed_dif=True):
     """Data is at one specific leadtiem, q is what quantile (0-1)"""
-    formula = "error_km ~ initial_speed_dif_mag + initial_lat"
+    terms = []
+    if use_speed_dif:
+        terms.append('initial_speed_dif_mag')
+    if use_lat:
+        terms.append('initial_lat')
     if use_var:
-        formula += " + var_rolling"
+        terms.append('var_rolling')
+    formula = 'error_km ~ ' + ' + '.join(terms) if terms else 'error_km ~ 1'
     model = smf.quantreg(formula, data)
     model = model.fit(q=q)
     return model
 
-def quantile_regression_one_leadtime(data, qstep=0.1, use_var=False):
+
+def quantile_regression_one_leadtime(data, qrange=np.arange(0,1,0.1)[1:], use_var=False, use_lat=True, use_speed_dif=True):
     """ Calcuates all q for within that range. 
     Data has to already be filtered to one leadtime"""
-    qrange = np.arange(0,1,qstep)
-    qrange = qrange[1:]
     rows = []
     for q in qrange:
-        model = quantile_regreession_oneleatime_and_q(data, q, use_var=use_var)
-        model = model.params.to_frame().T
-        model["q"] = q
-        rows.append(model)
+        model = quantile_regreession_oneleatime_and_q(data, q, use_var=use_var, use_lat=use_lat, use_speed_dif=use_speed_dif)
+        model_params = model.params.to_frame().T
+        model_params["q"] = q
+        model_params["prsquared"] = model.prsquared
+        # Calculate pinball loss from fitted values
+        y_pred = model.fittedvalues
+        y_actual = data['error_km'].values
+        pinball_loss = calc_pinball_loss(y_actual, y_pred, q)
+        model_params["pinball"] = pinball_loss
+        rows.append(model_params)
     output = pd.concat(rows, ignore_index=True)
     return output
 
-def quantile_regression(data, qstep=0.1, timestep=4, use_var=False):
+def quantile_regression(data, qrange=np.arange(0,1,0.1)[1:], timerange = [0,24*7], timestep=4, use_var=False, use_lat=True, use_speed_dif=True):
     """calcs regression based on initial speed differance and latitude from forecasts
     Used 'Generate_qunatiles.py' and to make fig 5 in the paper
     use_var: if True, includes var_rolling as an additional predictor
     """
     import xarray as xr
 
-
-    timerange = np.arange(0,24*7,timestep )
+    timerange = np.arange(timerange[0],timerange[1],timestep )
     data['lead_bin'] = pd.cut(data.leadtime, timerange)
     # get the ordered bin intervals from the categorical produced by pd.cut when possible
-    bins = timerange[1:]
+    bins = timerange[:-1]+ np.diff(timerange)/2  ### this should be centered. 
     binlist = data.lead_bin.unique().sort_values().dropna()
     # match the qrange used in quantile_regression_one_leadtime (skip 0)
-    qrange = np.arange(0,1,qstep)[1:]
 
     # store actual leadtime hours (upper edge of each bin) as the coordinate
     # so that outputs.sel(leadtime=72) correctly finds the 72-hour bin
@@ -230,33 +284,38 @@ def quantile_regression(data, qstep=0.1, timestep=4, use_var=False):
     op = xr.Dataset(
         {
             "Intercept": (["leadtime", "q"], np.full((len(bins), len(qrange)), np.nan)),
-            "initial_speed_dif_mag": (["leadtime", "q"], np.full((len(bins), len(qrange)), np.nan)),
-            "initial_lat": (["leadtime", "q"], np.full((len(bins), len(qrange)), np.nan)),
+            "initial_speed_dif_mag": (["leadtime", "q"], np.zeros((len(bins), len(qrange)))),  # 0 when use_speed_dif=False
+            "initial_lat": (["leadtime", "q"], np.zeros((len(bins), len(qrange)))),
             "var_rolling": (["leadtime", "q"], np.zeros((len(bins), len(qrange)))),
+            "prsquared": (["leadtime", "q"], np.full((len(bins), len(qrange)), np.nan)),
+            "pinball": (['leadtime', 'q'], np.full((len(bins), len(qrange)), np.nan)),
         },
         coords={"leadtime": bins.astype(float), "q": qrange}
     )
 
     for bin in binlist:
-        # use bin.right to find the correct position in the bins array,
-        # so empty bins don't shift the index
-        bin_idx = np.where(bins == bin.right)[0]
+        # use bin.mid to find the correct position in the bins array,
+        # bins now stores bin centers so we match against the midpoint
+        bin_idx = np.where(np.isclose(bins, bin.mid))[0]
         if len(bin_idx) == 0:
             continue
         bin_idx = bin_idx[0]
         print(bin)
         lt_bin = data.query('lead_bin == @bin')
-        output = quantile_regression_one_leadtime(lt_bin, qstep=qstep, use_var=use_var)
+        output = quantile_regression_one_leadtime(lt_bin, qrange=qrange, use_var=use_var, use_lat=use_lat, use_speed_dif=use_speed_dif)
         for _, row in output.iterrows():
             q_idx = np.where(qrange == row["q"])[0][0]
             op["Intercept"].values[bin_idx, q_idx] = row["Intercept"]
-            op["initial_speed_dif_mag"].values[bin_idx, q_idx] = row["initial_speed_dif_mag"]
-            op["initial_lat"].values[bin_idx, q_idx] = row["initial_lat"]
+            op["prsquared"].values[bin_idx, q_idx] = row["prsquared"]
+            op["pinball"].values[bin_idx, q_idx] = row["pinball"]
+            if use_speed_dif:
+                op["initial_speed_dif_mag"].values[bin_idx, q_idx] = row["initial_speed_dif_mag"]
+            if use_lat:
+                op["initial_lat"].values[bin_idx, q_idx] = row["initial_lat"]
             if use_var:
                 op["var_rolling"].values[bin_idx, q_idx] = row["var_rolling"]
 
     return op
-
 
 def Projection_binning(merged: pd.DataFrame, label:str, binindex : int):
     bins = np.linspace(0,8*24,2*24+1)
@@ -269,7 +328,6 @@ def Projection_binning(merged: pd.DataFrame, label:str, binindex : int):
     mergedhr["projection_bin"] = pd.cut(mergedhr[label], speedbins)
     binned_errors = mergedhr.groupby("projection_bin",  observed=False)["error_km"].mean()
     return speedbins, binned_errors
-
 
 def merged_dataframe_add_all_columns(forecast:pd.DataFrame, dFAD:gpd.GeoDataFrame):
     """Combine a forecast dataset with the dFADs using merge_fore_cast_true() 
@@ -361,7 +419,6 @@ def traj_from_dFAD_startdate(forecast_df:pd.DataFrame, BuoyName: str, starttime:
     traj.v = np.concat([v0, np.array(traj.v)])
     return traj
 
-        
 def Select_dFAD(dFADs: gpd.GeoDataFrame, index: int):
     """Selects BuoyID via user input"""
     max_index = dFADs.index.max()
@@ -386,7 +443,6 @@ def Select_dFAD(dFADs: gpd.GeoDataFrame, index: int):
             raise ValueError("Too many attempts, couldn't find dFAD")
     return index
 
-
 def Select_starttime(forecasts: pd.DataFrame, BuoyName: int, starttime: int | None = None, starttimes: list | None = None):
     if starttimes is None:
         fc_dFAD = forecasts[forecasts.BuoyID == BuoyName]
@@ -406,7 +462,6 @@ def Select_starttime(forecasts: pd.DataFrame, BuoyName: int, starttime: int | No
         else:
             valid_starttime = True
     return starttime
-
 
 def Querry_IDs_startdates(dFADs: gpd.GeoDataFrame, forecasts: pd.DataFrame, index: int | None = None, starttime: int | None = None):
     """Selects BuoyID and startdate based on user inputs or predetermined values"""

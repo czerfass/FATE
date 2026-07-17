@@ -39,6 +39,8 @@ import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
 from matplotlib.ticker import PercentFormatter
 
+FILE_FORMAT = 'pdf'  # default output format, overridden via --png CLI flag
+
 # FIG 4
 def FIG5():
     data= {
@@ -218,8 +220,8 @@ def FIG5():
     fig.set_facecolor("#FFFFFF")
     fig.tight_layout()
     plt.subplots_adjust(bottom=0.1)
-    fig.savefig( settings.FIGURES_PAPER_DIR /  "FIG5.pdf")
-    print(f'Figure 4 saved to: {settings.FIGURES_PAPER_DIR / 'FIG5.pdf'} ')
+    fig.savefig( settings.FIGURES_PAPER_DIR /  f"FIG5.{FILE_FORMAT}", format=FILE_FORMAT)
+    print(f'Figure 4 saved to: {settings.FIGURES_PAPER_DIR / f"FIG5.{FILE_FORMAT}"} ')
 
 def table1(): # table1 
     from functions.corrections import Calc_Z, calc_R_anything, Regression, regression_u
@@ -409,8 +411,8 @@ def FIG6(): # FIG 6
     ax3.set_xlim(0,1)
 
     fig.tight_layout()
-    output_name  = plot_outputpath / 'FIG6.pdf'
-    fig.savefig(output_name)
+    output_name  = plot_outputpath / f'FIG6.{FILE_FORMAT}'
+    fig.savefig(output_name, format=FILE_FORMAT)
     print(f'Figure6 Saved to: {output_name}')
 
 def FIG7(): #produces figure 7
@@ -504,8 +506,8 @@ def FIG7(): #produces figure 7
     ax.set_ylabel("Initial Speed Difference")
     ax.set_title(f"Predicted Error Based off Initial Speed Error and Initial Latitude\n Quantile: {target_quantile:.2f}\n at lead time: {target_leadtime} hr. \n  z = { q.Intercept:.2f} +{q.initial_lat:.3f}* lat + {q.initial_speed_dif_mag:.2f} *" + r"$u_{error}$", pad= 20)
     plt.subplots_adjust(top=0.8)
-    output_name = plot_outputpath / 'FIG7.pdf'
-    fig.savefig(output_name)
+    output_name = plot_outputpath / f'FIG7.{FILE_FORMAT}'
+    fig.savefig(output_name, format=FILE_FORMAT)
     print(f'Figure7 saved to: {output_name}')
 
 
@@ -527,8 +529,8 @@ def FIG8():  ## produces figure 8
     ax0 , ax1 = axs.flatten()
     cones.plot_Forecast_from_dFAD_index([merged_fc0], dFADs, qdata, 255, 2, fig, ax0)
     cones.plot_Forecast_from_dFAD_index([merged_fc0], dFADs, qdata, 278, 1, fig, ax1)
-    output_name = plot_outputpath / 'FIG8.pdf'
-    fig.savefig(output_name)
+    output_name = plot_outputpath / f'FIG8.{FILE_FORMAT}'
+    fig.savefig(output_name, format=FILE_FORMAT)
     print(f'Figure7: saved to: {output_name}')
 
 def FIG9():
@@ -541,7 +543,7 @@ def FIG9():
     fc = pd.read_csv(Forecast_data)
     fc = opf.Prime_forecast_dataframe(fc)
     merged = opf.merged_dataframe_add_all_columns(fc, dFADs)
-    qdata = xr.load_dataset(settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026.nc')
+    qdata = xr.load_dataset(settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026_vars.nc')
     # clim = xr.load_dataset(settings.DATA_DIR / 'drifter_monthlymeans_9c26_64bd_a00e_U1780506785300.nc')
     # clim = clim.sel(latitude = 5, longitude = -163.6, method= 'Nearest')
     # breakpoint()
@@ -558,16 +560,41 @@ def FIG9():
     binlist = merged["lead_bins"].unique()
     a  =binlist[18] ## was using binlist[7] which is 24 hours but stated it was 72 hours
     fclt =  merged.groupby('lead_bins', observed= False).get_group(a).copy() 
-    fclt_daily = fclt.groupby('startday', observed= False)['error_km'].quantile(0.7)
+    fclt_daily = fclt.groupby('startday', observed= False)['error_km'].median()
     fclt_daily = fclt_daily.to_frame(name ='error_km').reset_index()
-    fclt_daily['error30day'] = fclt_daily['error_km'].rolling(30,1,center = True).mean()
+    fclt_daily['error30day'] = fclt_daily['error_km'].rolling(30,1,center = True).median()
     ##calcuating expected error at 72 hours 
+    def reconstruct_errors(fclt,qdata, leadtime_label = '72', qlabel = '2'):
+        fclt[f'error_km_{leadtime_label}_{qlabel}']= (qdata.Intercept.values 
+                                                     + qdata.initial_speed_dif_mag.values*fclt['initial_speed_dif_mag'] 
+                                                     + qdata.initial_lat.values*fclt['initial_lat'] 
+                                                     + qdata.var_rolling.values*fclt['var_rolling'])
+        return fclt
     qdata72 = qdata.sel(leadtime = 70, q= 0.7, method = 'nearest')
-    fclt['error_km72'] = (qdata72.Intercept.values + qdata72.initial_speed_dif_mag.values*fclt['initial_speed_dif_mag'] + 
-                          qdata72.initial_lat.values*fclt['initial_lat'] +qdata72.var_rolling.values*fclt['var_rolling'])
-    fclt_daily_expect = fclt.groupby('startday', observed= False)['error_km72'].mean()
-    fclt_daily_expect = fclt_daily_expect.to_frame(name = 'error_km').reset_index()
-    fclt_daily_expect['error_km72_30day'] = fclt_daily_expect['error_km'].rolling(30,1,center = True).mean()
+    fclt = reconstruct_errors(fclt, qdata72, leadtime_label='72', qlabel ='75')
+    qdata72 = qdata.sel(leadtime = 70, q= 0.5, method = 'nearest')
+    fclt = reconstruct_errors(fclt, qdata72, leadtime_label='72', qlabel ='50')
+    qdata72 = qdata.sel(leadtime = 70, q= 0.25, method = 'nearest')
+    fclt = reconstruct_errors(fclt, qdata72, leadtime_label='72', qlabel ='25')
+    
+    
+    # Compute daily expected values for all quantiles
+    fclt_daily_expect_75 = fclt.groupby('startday', observed= False)['error_km_72_75'].mean()
+    fclt_daily_expect_75 = fclt_daily_expect_75.to_frame(name = 'error_km_72_75').reset_index()
+    fclt_daily_expect_75['error_km_72_75_30day'] = fclt_daily_expect_75['error_km_72_75'].rolling(30,1,center = True).mean()
+    
+    fclt_daily_expect_50 = fclt.groupby('startday', observed= False)['error_km_72_50'].mean()
+    fclt_daily_expect_50 = fclt_daily_expect_50.to_frame(name = 'error_km_72_50').reset_index()
+    fclt_daily_expect_50['error_km_72_50_30day'] = fclt_daily_expect_50['error_km_72_50'].rolling(30,1,center = True).mean()
+    
+    fclt_daily_expect_25 = fclt.groupby('startday', observed= False)['error_km_72_25'].mean()
+    fclt_daily_expect_25 = fclt_daily_expect_25.to_frame(name = 'error_km_72_25').reset_index()
+    fclt_daily_expect_25['error_km_72_25_30day'] = fclt_daily_expect_25['error_km_72_25'].rolling(30,1,center = True).mean()
+    
+    # Merge all quantile expectations
+    fclt_daily_expect = fclt_daily_expect_50.copy()
+    fclt_daily_expect['error_km_72_75_30day'] = fclt_daily_expect_75['error_km_72_75_30day']
+    fclt_daily_expect['error_km_72_25_30day'] = fclt_daily_expect_25['error_km_72_25_30day']
 
     fclt_daily['starttime'] = pd.to_datetime(fclt_daily.startday)
     fclt_daily['month'] = fclt_daily.starttime.dt.month
@@ -627,7 +654,15 @@ def FIG9():
     ax0b = ax0.twinx()
     ax0.plot(varts.startday, varts.var30day , label = r'30 Day mean dFAD $\sigma^2$')
     ax0b.plot(fclt_daily.startday, fclt_daily.error30day, color = 'k', label = '30 day mean Forecast error')
-    ax0b.plot(fclt_daily_expect.startday, fclt_daily_expect.error_km72_30day, color = 'g', label = '30 day mean predicted error')
+    
+    # Plot predicted error envelope with quantiles
+    startday = fclt_daily_expect.startday
+    ax0b.fill_between(startday, 
+                      fclt_daily_expect['error_km_72_25_30day'], 
+                      fclt_daily_expect['error_km_72_75_30day'],
+                      alpha=0.1, color='g', label='25th-75th percentile (predicted)')
+    ax0b.plot(startday, fclt_daily_expect['error_km_72_50_30day'], 
+              color='g', linewidth=2, label='Median (50th percentile, predicted)')
     ax0.set(ylabel = r'$\sigma ^2$',xlim = [pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01')])
     #ax0.tick_params(labelrotation = 45)
     for d in pd.to_datetime(['2022-01-01', '2023-01-01', '2024-01-01', '2025-01-01']):
@@ -683,8 +718,8 @@ def FIG9():
     #     ax.text(0.02, 0.98, letter, transform=ax.transAxes,
     #             fontsize=12, fontweight='bold', va='top')
     fig.tight_layout()
-    output_name = plot_outputpath / 'FIG9.pdf'
-    fig.savefig(output_name, bbox_inches='tight')
+    output_name = plot_outputpath / f'FIG9.{FILE_FORMAT}'
+    fig.savefig(output_name, format=FILE_FORMAT, bbox_inches='tight')
     print(f'Figure8 saved to: {output_name}')
 
     # calc corrilaton between Variance rolling mean and dFAD forecast errors
@@ -713,7 +748,10 @@ if __name__ =='__main__':
         metavar='TARGET',
         help=f'Figures/tables to produce. Choices: {all_targets}. Defaults to all if omitted.',
     )
+    parser.add_argument('--png', action='store_true',
+                        help='Save figures as PNG instead of PDF (default: PDF).')
     args = parser.parse_args()
+    FILE_FORMAT = 'png' if args.png else 'pdf'
 
     targets = args.targets if args.targets else all_targets
     for target in targets:
