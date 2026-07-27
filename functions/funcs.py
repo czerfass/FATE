@@ -734,7 +734,7 @@ def add_delta_time_collums(data:gpd.GeoDataFrame):
     return data
 
 def Add_x_y_speed_collums_TimeStamp(data): 
-    """Converts distances in x, y, and xy to speeds in x,y,xy in m/s, using the sampleing frequency"""
+    """Converts distances in x, y, and xy to speeds in x,y,xy in m/s, using the step between each point"""
     convert = 1000 ## km/hr to m/s 
 
     xspeeds = []

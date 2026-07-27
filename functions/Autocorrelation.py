@@ -112,6 +112,7 @@ class Trajectory:
                 t_split,
                 lat_split,
                 lon_split)]
+    
     def split_trajectory_at_time_interp(self, t: pd.Timestamp, dt: int) -> tuple["Trajectory", "Trajectory"]:
         """
         Split trajectory into two parts at a given timestamp t.
@@ -137,13 +138,36 @@ class Trajectory:
                     BuoyName = self.BuoyName,)) 
 
         return segments[0], segments[1]
-    
+
+def merge_trajs(trajectories: list[Trajectory])-> Trajectory:
+    """Merges Trajectories into one trajectory"""
+    us , vs, ts, lats, lons, BuoyNames = [], [], [], [], [], [] 
+    for t in trajectories:
+        us.extend(t.u)
+        vs.extend(t.v)
+        ts.extend(t.t)
+        lats.extend(t.lat)
+        lons.extend(t.lon)
+        BuoyNames.append(t.BuoyName)
+    BuoyName = BuoyNames[0] if len(set(BuoyNames)) == 1 else None
+    return Trajectory(us, vs , ts, lats, lons, BuoyName=BuoyName)
+
 def dFAD_trajectry(dFADs: gpd.GeoDataFrame, index:int, u = 'x_speed', v = 'y_speed', geometry = 'geometry')->Trajectory:
     line = dFADs.at[index, geometry]
     lons = [coord[0] for coord in line.coords]
     lats = [coord[1] for coord in line.coords]
     return Trajectory(u = dFADs.at[index, u],v =  dFADs.at[index, v],t =  dFADs.at[index, 'TimeStamp'], 
                       lat = lats, lon = lons, BuoyName= dFADs.at[index,'BuoyName'])
+
+def trajectry_dataframe_row(dFADs: gpd.GeoDataFrame, trajectory: Trajectory, index :int, u = 'x_speed', v = 'y_speed', geometry = 'geometry')->gpd.GeoDataFrame: 
+    """Turns trajectory into a row in the dataframe"""
+    import shapely as sp
+    dFADs.at[index, 'TimeStamp' ] = trajectory.t
+    line = sp.LineString(zip(trajectory.lon, trajectory.lat))
+    dFADs.at[index, geometry ] = line
+    dFADs.at[index, u ] = trajectory.u
+    dFADs.at[index, v ] = trajectory.v
+    return dFADs
 class autocorrilation:
     def __init__(self, trajectory:Trajectory):
         # require regular interpolation
