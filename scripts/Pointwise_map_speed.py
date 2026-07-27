@@ -25,14 +25,21 @@ import argparse
 
 parser = argparse.ArgumentParser(description='Pointwise map speed script')
 parser.add_argument('--drifter', action='store_true', help='Load drifter file instead of dFADs file')
+parser.add_argument('--use_interp_data', action='store_true', help ='Loads drifter file that has been interpolated onto even time incuments')
 args = parser.parse_args()
 
 ## loaddatasets to be intermpolated 
 data_path = settings.DATA_DIR
 if args.drifter:
-    input_file = settings.DRIFTER_GEOFENCED_DATA_UNMAPPED
-    output_file = settings.DRIFTER_GEOFENCED_DATA
+    if args.use_interp_data: 
+        input_file = settings.DRIFTER_GEOFENCED_INTERP_DATA_UNMAPPED
+        output_file = settings.DRIFTER_GEOFENCED_INTRP_DATA
+    else:
+        input_file = settings.DRIFTER_GEOFENCED_DATA_UNMAPPED
+        output_file = settings.DRIFTER_GEOFENCED_DATA
 else:
+    if args.use_interp_data:
+        raise ValueError('Do not have interpilated dFAD data, currently use this flag only with drifter data, use drifter data with --drifter')
     input_file = r'SAT_MI_FAD_cleanedspeeds_2026-01-01.parquet'
     output_file = settings.dFAD_DATA
 print(f'Loading: {input_file}')
