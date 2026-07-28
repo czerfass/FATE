@@ -11,6 +11,7 @@ Forecast_job.sh*
 *.csv
 *.nc
 *.parquet
+media/
 
 # files 
 scripts/forecasts/output/Output_log.txt

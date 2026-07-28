@@ -130,5 +130,6 @@ def csv_parquet(data:pd.DataFrame,
 if __name__ == '__main__':
     ds = combine_all_drifter_files(settings.DATA_DIR / 'Drifters')
     csv_parquet(ds, outout_location= settings.DRIFTER_DATA)
+    csv_parquet(ds, outout_location= settings.DRIFTER_INTERP_DATA, resample_dt= 4)
     csv_parquet(ds, outout_location= settings.DRIFTER_GEOFENCED_DATA_UNMAPPED , Geofenced_box= True)
     csv_parquet(ds, outout_location= settings.DRIFTER_GEOFENCED_INTERP_DATA_UNMAPPED , Geofenced_box= True, resample_dt= 4)

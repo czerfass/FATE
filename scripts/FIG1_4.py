@@ -256,7 +256,7 @@ def FIG3():
     import functions.Autocorrelation as auto 
 
     ds = gpd.read_parquet(settings.dFAD_DATA)
-    drifters = gpd.read_parquet(settings.DRIFTER_DATA)
+    drifters = gpd.read_parquet(settings.DRIFTER_GEOFENCED_INTERP_DATA_UNMAPPED)
     # Pramaters_____________
     traj_days = [7,7] #7,7]
     us = ['x_speed', 'mapped_u'] #, 'mapped_u', 'mapped_u_30']
@@ -269,7 +269,7 @@ def FIG3():
     blocksize = 100
     #________________________
     for i , days in enumerate(traj_days): 
-        data, ntraj = auto.calc_autocorrilation(ds, days, Method = method, maxdt = 26, u = us[i], v = vs[i])
+        data, ntraj = auto.calc_autocorrilation(ds, days, Method = method, maxdt = 26, u = us[i], v = vs[i], dt =4)
         if bootstrap:
             print('starting bootstrapping')
             data = auto.block_bootstrap(data, n_resamples,blocksize)
@@ -277,7 +277,7 @@ def FIG3():
         datas.append(data)
         ntrajs.append(len(ntraj))
     ## Autocorrilation of drifters 
-    data, ntraj = auto.calc_autocorrilation(drifters, 7, Method = method, maxdt= 26, dt = 1)
+    data, ntraj = auto.calc_autocorrilation(drifters, 7, Method = method, maxdt= 26, dt = 4)
     if bootstrap: 
         print('starting bootstrapping')
         data = auto.block_bootstrap(data,n_resamples,blocksize)
@@ -288,6 +288,7 @@ def FIG3():
     #plotting
     exponetial = False
     colors = ['g', 'b', 'k', 'k']
+    alphas = [0.3, 0.3, 0.15,0.15]
     labels = ['dFADs', 'GLORYs 15m', 'Drifters'] #'GLORYs_5m', 'GLORYs 30m',
     import matplotlib.gridspec as gridspec
     from scipy.optimize import curve_fit
@@ -313,7 +314,7 @@ def FIG3():
         ax0.plot(data.index/np.timedelta64(24, 'h'), data.R, label = labels[i], zorder = 10, color = colors[i])
         if bootstrap:
             ax0.fill_between(data.index/np.timedelta64(24, 'h'), data['R_025'], data['R_975'], 
-                             color = 'r', label = '95th CI', alpha = 0.25, zorder = 1, linewidth = 0 )
+                             color = colors[i], label = '95th CI', alpha = alphas[i], zorder = 1, linewidth = 0 )
     fig.subplots_adjust(hspace=0.35)
     x = np.linspace(0,12, 100)
     ax0.set_xlim(0,7)
@@ -330,24 +331,39 @@ def FIG3():
     method ='fft'
     window ='hann_periodic' #hann_periodic
     psds_dFADs_u = auto.calc_powerspectrum(dFADs=ds, segment_length= 7, method=method, dimention= 'u', window= window)
-    psds_drifters_u = auto.calc_powerspectrum(dFADs=drifters, segment_length= 7, interp_dt= 4, method=method, dimention= 'u', window= window)
-    mean_dFADs_u = psds_dFADs_u.groupby('freq', observed = False)['PSD'].mean().reset_index()
-    mean_drifters_u = psds_drifters_u.groupby('freq', observed = False)['PSD'].mean().reset_index()
-
+    psds_drifters_u = auto.calc_powerspectrum(dFADs=drifters, segment_length= 7, interp_dt= 1, method=method, dimention= 'u', window= window)
     psds_dFADs_v = auto.calc_powerspectrum(dFADs=ds, segment_length= 7, method=method, dimention= 'v', window= window)
-    psds_drifters_v = auto.calc_powerspectrum(dFADs=drifters, segment_length= 7, interp_dt= 4, method=method, dimention= 'v', window= window)
-    mean_dFADs_v = psds_dFADs_v.groupby('freq', observed = False)['PSD'].mean().reset_index()
-    mean_drifters_v = psds_drifters_v.groupby('freq', observed = False)['PSD'].mean().reset_index()
-
+    psds_drifters_v = auto.calc_powerspectrum(dFADs=drifters, segment_length= 7, interp_dt= 1, method=method, dimention= 'v', window= window)
     psds_model_u = auto.calc_powerspectrum(dFADs=ds, segment_length=7, method=method, dimention='u', window= window, u = 'mapped_u')
     psds_model_v = auto.calc_powerspectrum(dFADs=ds, segment_length=7, method=method, dimention='u', window= window, u = 'mapped_v')
-    mean_model_u = psds_model_u.groupby('freq', observed = False)['PSD'].mean().reset_index()
-    mean_model_v = psds_model_v.groupby('freq', observed = False)['PSD'].mean().reset_index()
+
+    if bootstrap:
+        print('starting PSD bootstrapping')
+        mean_dFADs_u = auto.block_bootstrap_psd(psds_dFADs_u, n_resamples, blocksize).reset_index()
+        mean_drifters_u = auto.block_bootstrap_psd(psds_drifters_u, n_resamples, blocksize).reset_index()
+        mean_dFADs_v = auto.block_bootstrap_psd(psds_dFADs_v, n_resamples, blocksize).reset_index()
+        mean_drifters_v = auto.block_bootstrap_psd(psds_drifters_v, n_resamples, blocksize).reset_index()
+        mean_model_u = auto.block_bootstrap_psd(psds_model_u, n_resamples, blocksize).reset_index()
+        mean_model_v = auto.block_bootstrap_psd(psds_model_v, n_resamples, blocksize).reset_index()
+    else:
+        mean_dFADs_u = psds_dFADs_u.groupby('freq', observed = False)['PSD'].mean().reset_index()
+        mean_drifters_u = psds_drifters_u.groupby('freq', observed = False)['PSD'].mean().reset_index()
+        mean_dFADs_v = psds_dFADs_v.groupby('freq', observed = False)['PSD'].mean().reset_index()
+        mean_drifters_v = psds_drifters_v.groupby('freq', observed = False)['PSD'].mean().reset_index()
+        mean_model_u = psds_model_u.groupby('freq', observed = False)['PSD'].mean().reset_index()
+        mean_model_v = psds_model_v.groupby('freq', observed = False)['PSD'].mean().reset_index()
+
     # Zonal (u) direction
     ax1.plot(mean_dFADs_u.freq[:]*86400, mean_dFADs_u.PSD[:]/86400, label = 'dFADs', color = 'g')
-    # ax1.fill_between(std_dFADs_u.freq, mean_dFADs_u.PSD - 10**std_dFADs_u.PSD_LOG,  mean_dFADs_u.PSD  + 10**std_dFADs_u.PSD_LOG, color = 'b', alpha = 0.25)
     ax1.plot(mean_drifters_u.freq[:]*86400, mean_drifters_u.PSD[:]/86400, label = 'Drifters', color = 'k')
-    ax1.plot(mean_model_u.freq[:]*86400, mean_model_u.PSD[:]/86400, label = 'Model 15m')
+    ax1.plot(mean_model_u.freq[:]*86400, mean_model_u.PSD[:]/86400, label = 'Model 15m', color ='b')
+    if bootstrap:
+        ax1.fill_between(mean_dFADs_u.freq*86400, mean_dFADs_u.PSD_025/86400, mean_dFADs_u.PSD_975/86400,
+                         color = 'g', alpha = alphas[0], linewidth = 0)
+        ax1.fill_between(mean_drifters_u.freq*86400, mean_drifters_u.PSD_025/86400, mean_drifters_u.PSD_975/86400,
+                         color = 'k', alpha = alphas[-1], linewidth = 0)
+        ax1.fill_between(mean_model_u.freq*86400, mean_model_u.PSD_025/86400, mean_model_u.PSD_975/86400,
+                         color = 'b', alpha = alphas[0], linewidth = 0)
 
     ax1.set_xlim(mean_dFADs_u.freq[0]*86400 ,mean_dFADs_u.freq.iloc[-1]*86400)
     ax1.set_yscale('log')
@@ -361,7 +377,14 @@ def FIG3():
     # Meridional (v) direction
     ax2.plot(mean_dFADs_v.freq[:]*86400, mean_dFADs_v.PSD[:]/86400, label = 'dFADs', color = 'g')
     ax2.plot(mean_drifters_v.freq[:]*86400, mean_drifters_v.PSD[:]/86400, label = 'Drifters', color = 'k')
-    ax2.plot(mean_model_v.freq[:]*86400, mean_model_v.PSD[:]/86400, label = 'Model 15m')
+    ax2.plot(mean_model_v.freq[:]*86400, mean_model_v.PSD[:]/86400, label = 'Model 15m', color = 'b')
+    if bootstrap:
+        ax2.fill_between(mean_dFADs_v.freq*86400, mean_dFADs_v.PSD_025/86400, mean_dFADs_v.PSD_975/86400,
+                         color = 'g', alpha = alphas[0], linewidth = 0)
+        ax2.fill_between(mean_drifters_v.freq*86400, mean_drifters_v.PSD_025/86400, mean_drifters_v.PSD_975/86400,
+                         color = 'k', alpha = 0.15, linewidth = 0)
+        ax2.fill_between(mean_model_v.freq*86400, mean_model_v.PSD_025/86400, mean_model_v.PSD_975/86400,
+                    color = 'b', alpha = alphas[0], linewidth = 0)
 
     ax2.set_xlim(mean_dFADs_v.freq[0]*86400 ,mean_dFADs_v.freq.iloc[-1]*86400)
     ax2.set_yscale('log')

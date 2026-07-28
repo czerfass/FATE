@@ -20,6 +20,7 @@ dFAD_DATA =     DATA_DIR / 'SAT_MI_FAD_cleanedspeeds_2026-01-01_mapped_all.parqu
 #Drifter Data
 RAWDRIFTER_DIR = DATA_DIR / 'Drifters'
 DRIFTER_DATA = DATA_DIR / 'Drifter_cleaned_2026_06.parquet'
+DRIFTER_INTERP_DATA = DATA_DIR / 'Drifter_cleaned_interp_2026_06.parquet'
 DRIFTER_GEOFENCED_DATA_UNMAPPED = DATA_DIR / 'Drifter_cleaned_geofenced_2026_01.parquet'
 DRIFTER_GEOFENCED_INTERP_DATA_UNMAPPED = DATA_DIR / 'Drifter_cleaned_geofenced_interp_2026_01.parquet'
 DRIFTER_GEOFENCED_DATA = DATA_DIR / 'Drifter_cleaned_geofenced_mapped_2026_01.parquet'

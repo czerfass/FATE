@@ -276,16 +276,24 @@ def calc_autocorrilation(dFADs: gpd.GeoDataFrame, segment_length: int, Method='V
     if Method == 'Series':
         return pd.DataFrame({'Tau': Tau_list, 'Ru': Ru_list, 'Rv': Rv_list, 'Rspeed': Rspeed_list}, index=traj_idx), traj_lengths
 
-def autocorrelation_matrix(data: pd.DataFrame, value_column: str = 'R') -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """ Convert autocorrelation dataframe into matrix form."""
-    # Convert long-form dataframe into matrix form
-    pivot = data.pivot_table(index=data.index,columns='Tau',values=value_column)
+def _pivot_to_matrix(data: pd.DataFrame, column: str, value_column: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Convert a long-form dataframe into matrix form, pivoting on `column`
+    (e.g. 'Tau' for autocorrelation, 'freq' for power spectra)."""
+    pivot = data.pivot_table(index=data.index, columns=column, values=value_column)
 
     pivot = pivot.sort_index(axis=1)
     A = pivot.to_numpy()
-    taus = pivot.columns.to_numpy()
+    cols = pivot.columns.to_numpy()
     traj_ids = pivot.index.to_numpy()
-    return A, taus, traj_ids
+    return A, cols, traj_ids
+
+def autocorrelation_matrix(data: pd.DataFrame, value_column: str = 'R') -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """ Convert autocorrelation dataframe into matrix form."""
+    return _pivot_to_matrix(data, column='Tau', value_column=value_column)
+
+def powerspectrum_matrix(data: pd.DataFrame, value_column: str = 'PSD') -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """ Convert power spectrum dataframe into matrix form."""
+    return _pivot_to_matrix(data, column='freq', value_column=value_column)
 
 def matrix_to_acf_df( A: np.ndarray, Taus: np.ndarray, Traj_id: 
                      np.ndarray, value_column: str = 'R') -> pd.DataFrame:
@@ -313,16 +321,19 @@ def bootstrap_autocorrilation(data, n_resamples):
     result.index.name = 'Tau'
     return result
 
-def block_bootstrap(data: pd.DataFrame, n_resamples: int, window_size: int = 20) -> pd.DataFrame:
+def _block_bootstrap_matrix(data: pd.DataFrame, n_resamples: int, column: str, value_column: str,
+                             window_size: int = 20) -> pd.DataFrame:
     """
-    Block bootstrap for autocorrelation data, where blocks are defined by
-    contiguous time windows of `window_size` days based on the `starttime` column.
+    Generic block bootstrap for long-form data (e.g. autocorrelation or power
+    spectrum), where blocks are defined by contiguous time windows of
+    `window_size` days based on the `starttime` column.
 
     Blocks are resampled with replacement. Each resample draws n_blocks blocks
-    (same number as in the original data) and computes the mean ACF across all
-    trajectories in the selected blocks.
+    (same number as in the original data) and computes the mean of
+    `value_column` (pivoted on `column`) across all trajectories/segments in
+    the selected blocks.
     """
-    A, taus, traj_ids = autocorrelation_matrix(data)  # (n_traj, n_tau)
+    A, cols, traj_ids = _pivot_to_matrix(data, column=column, value_column=value_column)  # (n_traj, n_cols)
 
     # One starttime per trajectory (index order matches A rows via traj_ids)
     meta = data[['starttime']].groupby(data.index).first()
@@ -339,7 +350,7 @@ def block_bootstrap(data: pd.DataFrame, n_resamples: int, window_size: int = 20)
     # Map block_id -> row indices in A
     block_to_rows = {b: np.where(block_ids == b)[0] for b in unique_blocks}
 
-    boot_means = np.empty((n_resamples, len(taus)))
+    boot_means = np.empty((n_resamples, len(cols)))
     for s in range(n_resamples):
         # Resample blocks with replacement
         sampled_blocks = np.random.choice(unique_blocks, size=n_blocks, replace=True)
@@ -348,12 +359,34 @@ def block_bootstrap(data: pd.DataFrame, n_resamples: int, window_size: int = 20)
         boot_means[s] = A[row_idx].mean(axis=0)
 
     result = pd.DataFrame({
-        'R':     boot_means.mean(axis=0),
-        'R_975': np.quantile(boot_means, 0.975, axis=0),
-        'R_025': np.quantile(boot_means, 0.025, axis=0),
-    }, index=taus)
-    result.index.name = 'Tau'
+        value_column:                boot_means.mean(axis=0),
+        f'{value_column}_975': np.quantile(boot_means, 0.975, axis=0),
+        f'{value_column}_025': np.quantile(boot_means, 0.025, axis=0),
+    }, index=cols)
+    result.index.name = column
     return result
+
+def block_bootstrap(data: pd.DataFrame, n_resamples: int, window_size: int = 20) -> pd.DataFrame:
+    """
+    Block bootstrap for autocorrelation data, where blocks are defined by
+    contiguous time windows of `window_size` days based on the `starttime` column.
+
+    Blocks are resampled with replacement. Each resample draws n_blocks blocks
+    (same number as in the original data) and computes the mean ACF across all
+    trajectories in the selected blocks.
+    """
+    return _block_bootstrap_matrix(data, n_resamples, column='Tau', value_column='R', window_size=window_size)
+
+def block_bootstrap_psd(data: pd.DataFrame, n_resamples: int, window_size: int = 20) -> pd.DataFrame:
+    """
+    Block bootstrap for power spectral density data, where blocks are defined by
+    contiguous time windows of `window_size` days based on the `starttime` column.
+
+    Blocks are resampled with replacement. Each resample draws n_blocks blocks
+    (same number as in the original data) and computes the mean PSD (per
+    frequency) across all trajectory segments in the selected blocks.
+    """
+    return _block_bootstrap_matrix(data, n_resamples, column='freq', value_column='PSD', window_size=window_size)
 
 def interp_results(data, interval = 0.25):
 
@@ -403,6 +436,7 @@ def calc_powerspectrum(dFADs: gpd.GeoDataFrame, segment_length: int, interp_dt =
     psds = []
     trajidx = []
     VARS = []
+    startdate_list = []
     idx = 0
     for dFAD in range(len(dFADs)):
         traj = dFAD_trajectry(dFADs, index= dFAD, u = u , v =v )
@@ -427,10 +461,11 @@ def calc_powerspectrum(dFADs: gpd.GeoDataFrame, segment_length: int, interp_dt =
                 psds.extend(psd)
                 trajidx.extend([idx]*len(f))
                 VARS.extend([data.var()]*len(f))
+                startdate_list.extend([chunk.t[0]]*len(f))
                 #print(np.trapezoid(psd,f), data.var())
                 idx += 1
             
-    return pd.DataFrame({'freq': freqs, 'PSD': psds, 'VARS': VARS}, index = trajidx)
+    return pd.DataFrame({'freq': freqs, 'PSD': psds, 'VARS': VARS, 'starttime': startdate_list}, index = trajidx)
 
 ### Coherence calciations 
 class coherence_traj:
