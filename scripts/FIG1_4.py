@@ -366,6 +366,7 @@ def FIG3():
                          color = 'b', alpha = alphas[0], linewidth = 0)
 
     ax1.set_xlim(mean_dFADs_u.freq[0]*86400 ,mean_dFADs_u.freq.iloc[-1]*86400)
+    ax1.set_ylim(0.5e-4, 1.2e-1)
     ax1.set_yscale('log')
     ax1.set(xlabel= 'frequency [day$^{-1}$]', ylabel= 'PSD   m$^2$ s$^{-2}$ c.p.d $^{-1}$ ')
     ax1.set_title('Zonal')

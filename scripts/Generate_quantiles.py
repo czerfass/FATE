@@ -37,16 +37,21 @@ def calc_quantile_regression(fc:pd.DataFrame, ds:gpd.GeoDataFrame, output_locati
     merged = opf.calc_iniial_lat(merged)
     merged = opf.calc_intial_dFAD_var(merged, longlist, window = 30 , center = False)
 
-    output = opf.quantile_regression(merged, use_var=False)
+    output = opf.quantile_regression(merged, use_var=True)
     output.to_netcdf(output_location)
     print(f'saved qunatile regression to {output_location}')
 #### Write quantile regression tests to quantify errors
 
 if __name__ == '__main__':
 
-    output_loc = settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026.nc'
+    output_loc = settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026_vars.nc'
 
-    config_name = sys.argv[1]
+    config_files_dir = settings.CORE_DIR / 'scripts' / 'forecasts' / 'config_files'
+    if len(sys.argv) > 1:
+        config_name = config_files_dir / sys.argv[1]
+    else:
+        config_name = config_files_dir / 'config_cmems_bias_pers_meanremoved.toml'
+
     with open(config_name, 'rb') as f:
         config = tomllib.load(f)
 
