@@ -243,12 +243,13 @@ def plot_Forecast_from_dFAD_index(Forecast_data:list, dFAD_data, qdata , dFAD_In
     leadtimes = np.arange(Forecast.leadtime.min(), Forecast.leadtime.max(), 0.5)
     isd = Forecast.initial_speed_dif_mag[0]
     ilat = Forecast.initial_lat[0]
+    ivar = Forecast.var_rolling[0]
     print(ilat, isd)
     leadtimes = leadtimes[1:]
     ## solving Q
     qs = qdata.copy()
     qs = qs.interp(leadtime = leadtimes, kwargs={"fill_value": "extrapolate"})
-    qs['qsolved'] = qs.initial_lat*ilat + qs.initial_speed_dif_mag*isd + qs.Intercept
+    qs['qsolved'] = qs.initial_lat*ilat + qs.initial_speed_dif_mag*isd + qs.Intercept + qs.var_rolling*ivar
 
     fig, ax = plot_Forcasts(buoyID, dFAD_data, Forecast_data, startday = sd, 
                             labels = ["All Methods",'cmems', 'OSCAR'], fig= fig,
@@ -261,6 +262,6 @@ def plot_Forecast_from_dFAD_index(Forecast_data:list, dFAD_data, qdata , dFAD_In
     ax = plot_circle_km(ax, radius_km= 0.0833)
     ax.set(xlim = [-163.75, -160.66], ylim = [ 4.5,7.75])
     fig.tight_layout()
-    ax.text(0.02, 0.02, f"initial values\n speed differance: {isd:.2f}\n latitude: {ilat:.2f}", transform=ax.transAxes,
+    ax.text(0.02, 0.02, f"initial values\n speed differance: {isd:.2f}\n latitude: {ilat:.2f} \n $\\sigma^2_{{30day}}$: {ivar:.2f}", transform=ax.transAxes,
             ha="left", va="bottom", fontsize=9, bbox=dict(boxstyle="round,pad=0.25", facecolor="white", alpha=0.7, edgecolor="black"))
     return fig, ax

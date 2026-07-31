@@ -29,11 +29,7 @@ longlist = funcs.generate_longlist(ds, extra_columns=['mapped_v', 'mapped_v_osca
 longlist = longlist.rename(columns={'mapped_v': 'v_mapped', 'mapped_v_oscar': 'v_mapped_OSCAR',
                                     'mapped_u': 'u_mapped', 'mapped_u_oscar': 'u_mapped_OSCAR'})
 
-merged = opf.merge_forecast_true(fc, longlist)
-merged = opf.add_starttime(merged)
-merged["speed"] = np.sqrt(merged.x_speed**2 + merged.y_speed**2)
-merged = opf.calc_intial_speed_dif(merged)
-merged = opf.calc_iniial_lat(merged)
+merged = opf.merged_dataframe_add_all_columns(fc, ds)
 
 import matplotlib.pyplot as plt 
 import matplotlib.gridspec as gridspec
@@ -416,11 +412,12 @@ def FIG6(): # FIG 6
     print(f'Figure6 Saved to: {output_name}')
 
 def FIG7(): #produces figure 7
+    import matplotlib.gridspec as gridspec
     ## loading the data
     ds = gpd.read_parquet(settings.dFAD_DATA) 
     Forecast_data = settings.FORECAST_DIR / 'cmems_bias_pers_meanremoved_2026.csv'
     fc = pd.read_csv(Forecast_data)
-    output_data = settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026.nc'
+    output_data = settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026_vars.nc'
 
     fc["Time"] = pd.to_datetime(fc["Time"])
     fc['error_km'] = funcs.haversine_df(fc, "lat_true", "lon_true", "lat_forcast", "lon_forcast")
@@ -453,73 +450,106 @@ def FIG7(): #produces figure 7
     # Create 2D bins
     speed_bins = np.linspace(0, 1, 8)
     lat_bins = np.arange(4.5,7.75,0.5)
-    speed_bins = np.delete(speed_bins, [-3,-2])
+    #speed_bins = np.delete(speed_bins, [-3,-2])
 
     merged_start["speed_bin"] = pd.cut(merged_start[speed_var], speed_bins)
     merged_start["lat_bin"] = pd.cut(merged_start["initial_lat"], lat_bins)
 
-    binned_data = merged_start.groupby(["lat_bin", "speed_bin"], observed=False)['error_km'].quantile(target_quantile).reset_index()
-    lat_centers = merged_start.groupby(["lat_bin", "speed_bin"], observed=False)['initial_lat'].mean().reset_index()
-    speed_center = merged_start.groupby(["lat_bin", "speed_bin"], observed=False)['initial_speed_dif_mag'].mean().reset_index()
-    centers = pd.merge(lat_centers, speed_center, how = 'left')
-
-    binned_pivot = binned_data.pivot_table(index="speed_bin", columns="lat_bin", values="error_km", observed = False)
-    stacked = binned_pivot.stack().rename('error_km').reset_index(drop = False)
     # need to to get the larget intercelts from the regression
     q  = outputs.sel(leadtime = target_leadtime, q=target_quantile,  method = 'nearest')      
 
-    centers['predicted_errors'] =(q.Intercept.values + q.initial_speed_dif_mag.values*centers.initial_speed_dif_mag 
-                                  + q.initial_lat.values*centers.initial_lat)
-    centers_stacked = pd.merge(centers, stacked, on = [ 'lat_bin', 'speed_bin'], how = 'left')
-    centers_stacked['error'] = centers_stacked.error_km - centers_stacked.predicted_errors
-    centers_stacked[['lat_bin' , 'speed_bin', 'error']]
-    centers_stacked['percent_error'] = np.abs(centers_stacked.error)/centers_stacked.predicted_errors
-    centers_pivot = centers_stacked.pivot_table(index="speed_bin", columns="lat_bin", values="percent_error", observed = False, dropna= False)
-    angle_mesh, speed_mesh = np.meshgrid(lat_bins, speed_bins)
-    masked_data = np.ma.masked_invalid(centers_pivot.to_numpy())
-
-
     X,Y = np.meshgrid( lat_bins, speed_bins)
-    error_values = q.Intercept.values  + q.initial_lat.values*X + q.initial_speed_dif_mag.values*Y
-    fig, ax = plt.subplots(figsize = (6,6), dpi = 400)
-    cbar = ax.contourf(X,Y,error_values, levels = 40, cmap='viridis', vmin=25, vmax=100)
 
+    # Each subplot covers a range of 30-day rolling dFAD velocity variance,
+    # represented in the background contour by a single representative value.
+    var_ranges = [(0, 0.06), (0.06, 0.16)]
+    var_reps = [0.05, 0.1]
+    fig = plt.figure(figsize = (12,6), dpi = 400)
+    gs = gridspec.GridSpec(2,5, width_ratios = [0.3,1,1,0.3,0.05], height_ratios = [1,0.25])
+    ax0 = fig.add_subplot(gs[0,0:2])
+    ax1 = fig.add_subplot(gs[0,2:4])
+    cax = fig.add_subplot(gs[0,4])
+    hax = fig.add_subplot(gs[1,1:3])
+    
 
-    ax.pcolor(angle_mesh, speed_mesh, masked_data, facecolor='none', edgecolor='black', linewidth=1)
+    # box plot
+    # hax.hist(merged_start.var_rolling, bins = 20)
+    hax.boxplot(merged_start.var_rolling, orientation='horizontal', widths =0.75 )
+    hax.spines['bottom'].set_visible(False)
+    hax.spines['right'].set_visible(False)
+    hax.spines['left'].set_visible(False)
+    hax.tick_params(labelleft=False)
+    hax.set_yticks([])
+    hax.set_yticklabels([])
+    hax.xaxis.tick_top()
+    hax.set_title(r'Distribution of $\sigma^2_{30day}$',bbox=dict(facecolor='white', pad=0.5,edgecolor = 'none'))
+    hax.text(-0.01, 0.8, r'$\sigma^2_{30day}$', rotation = 90,transform=hax.transAxes, 
+             bbox = dict(facecolor ='white',edgecolor = 'k', lw = 1))
+    hax.axvline(var_reps[0], color ='grey', lw =0.8)
+    hax.axvline(var_reps[1], color ='grey', lw =0.8)
+    axs = [ax0, ax1]
+    for ax, (var_lo, var_hi), var_rep in zip(axs, var_ranges, var_reps):
+        error_values = (q.Intercept.values + q.initial_lat.values*X
+                        + q.initial_speed_dif_mag.values*Y + q.var_rolling.values*var_rep)
+        cbar = ax.contourf(X,Y,error_values, levels = 40, cmap='RdYlBu_r', vmin=30, vmax=100)
 
-    to_label = centers_stacked.dropna(subset=["initial_lat", "initial_speed_dif_mag", "percent_error"])
-    for _, row in to_label.iterrows():
-        ax.text(
-            row["initial_lat"],
-            row["initial_speed_dif_mag"],
-            f"{row['percent_error']*100:.1f}%",
-            ha="center",
-            va="center",
-            fontsize=8,
-            color="black",
-            bbox=dict(facecolor="white", edgecolor="none", alpha=0.6, pad=0.3),
-        )
-    #ax.contour(X,Y,error_values, levels = np.arange(25, 150, 25), colors = "k", ls = "--", alpha = 0.5)
-    fig.colorbar(cbar, label = "Error (km)")
-    ax.set(xlim = [4.5,7.5])
-    ax.set_xlabel("Initial latitude")
-    ax.set_ylabel("Initial Speed Difference")
-    ax.set_title(f"Predicted Error Based off Initial Speed Error and Initial Latitude\n Quantile: {target_quantile:.2f}\n at lead time: {target_leadtime} hr. \n  z = { q.Intercept:.2f} +{q.initial_lat:.3f}* lat + {q.initial_speed_dif_mag:.2f} *" + r"$u_{error}$", pad= 20)
-    plt.subplots_adjust(top=0.8)
+        subset = merged_start.query("var_rolling >= @var_lo and var_rolling < @var_hi")
+        grouped = subset.groupby(["lat_bin", "speed_bin"], observed=False)['error_km']
+        binned = grouped.quantile(target_quantile).rename('error_km').reset_index()
+        counts = grouped.size().rename('count').reset_index()
+        binned = pd.merge(binned, counts, on = ['lat_bin', 'speed_bin'], how = 'left')
+        binned = binned[binned['count'] > 0]
+
+        # Simple bin center (midpoint of the interval), not the data-weighted center
+        binned['initial_lat'] = binned['lat_bin'].apply(lambda iv: iv.mid).astype(float)
+        binned['initial_speed_dif_mag'] = binned['speed_bin'].apply(lambda iv: iv.mid).astype(float)
+        binned['predicted_errors'] = (q.Intercept.values
+                                       + q.initial_speed_dif_mag.values*binned['initial_speed_dif_mag']
+                                       + q.initial_lat.values*binned['initial_lat']
+                                       + q.var_rolling.values*var_rep)
+
+        sizes = binned['count'] / 1000 * 100
+        scatter = ax.scatter(binned['initial_lat'], binned['initial_speed_dif_mag'], s = sizes,
+                   facecolor = 'none', edgecolor = 'black', linewidth = 1.2,alpha = 0.75)
+
+        ax.set(xlim = [4.5,7.5])
+        ax.set_xlabel("Initial latitude")
+        ax.set_ylabel("Initial Speed Difference")
+        #ax.set_title(f"var_rolling: [{var_lo:.2f}, {var_hi:.2f})\nz = {q.Intercept:.2f} +{q.initial_lat:.3f}* lat + {q.initial_speed_dif_mag:.2f} *" + r"$u_{error}$" + f" + {q.var_rolling:.2f}*{var_rep}", fontsize = 9)
+        ax.set_title(r'$\sigma^2_{30day}$:' f' {var_rep}')
+        R_s = 1 - np.sum((binned.error_km - binned.predicted_errors)**2)/np.sum((binned.error_km - np.mean(binned.error_km))**2)
+        print(f'Corrilation between regression qunatile and observed quantile for var_rolling [{var_lo}, {var_hi}): {R_s:.2f}')
+
+    # Dot-size key, placed to the right of the colorbar
+    handles, labels = scatter.legend_elements(prop="sizes", num=5, func = lambda x : x*10, markerfacecolor= 'none')
+    ax0.legend(handles, labels, title="# of forecasts", loc="upper right")
+    
+
+    fig.suptitle(
+    r"Predicted Error Based off $u_{error}$, $lat$ and $\sigma^2_{30day}$"
+    f"\n$E_{{{target_quantile}, {target_leadtime}}}(u_{{error}}, lat, \\sigma^2_{{30day}}) = {{{ q.Intercept.values:0.2f}}} + {{{ q.initial_speed_dif_mag.values:0.2f}}}*u_{{error}} {{{q.initial_lat.values:0.2f}}}*lat + {{{q.var_rolling.values:0.2f}}}*\\sigma^2_{{30day}}$"
+                )
+    #fig.suptitle(r"Predicted Error Based off $y_{error}$, $lat_i$ and $\sigma^2_{30day}$" f"\nQuantile: {target_quantile:.2f} at lead time: {target_leadtime} hr.\nDot size scaled by sample count per bin")
+    fig.colorbar(cbar, cax = cax, label = "Error (km)")
+    fig.tight_layout()
+    from matplotlib.patches import Polygon
+    for ax, var_rep in zip(axs, var_reps):
+        apex = fig.transFigure.inverted().transform(hax.get_xaxis_transform().transform((var_rep, 1)))
+        top_left = fig.transFigure.inverted().transform(ax.transAxes.transform((0, 0)))
+        top_right = fig.transFigure.inverted().transform(ax.transAxes.transform((1, 0)))
+        triangle = Polygon([apex, top_left, top_right], closed=True, transform=fig.transFigure,
+                            facecolor='lightgrey', edgecolor='grey', linewidth=0.8,
+                            alpha=0.3, zorder=0, clip_on=False)
+        fig.add_artist(triangle)
     output_name = plot_outputpath / f'FIG7.{FILE_FORMAT}'
     fig.savefig(output_name, format=FILE_FORMAT)
     print(f'Figure7 saved to: {output_name}')
-
-
-
-    R_s = 1 - np.sum((centers_stacked.error_km - centers_stacked.predicted_errors)**2)/np.sum((centers_stacked.error_km - np.mean(centers_stacked.error_km))**2)
-    print(f'Corrilation between regression qunatile and observed quantile : {R_s:.2f}')
 
 def FIG8():  ## produces figure 8
     import functions.draw_forecast_cones as cones
     fc0 = pd.read_csv(settings.FORECAST_DIR / 'cmems_bias_pers_meanremoved_2026.csv')
     dFADs = gpd.read_parquet(settings.dFAD_DATA)
-    qdata = xr.load_dataset(settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026.nc')
+    qdata = xr.load_dataset(settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026_vars.nc')
 
     fc0.Time = pd.to_datetime(fc0.Time)
 
@@ -727,150 +757,120 @@ def FIG9():
     print('corrilation between 30 day forecast errors and 30 day variance:')
     print(fclt_varts['error30day'].corr(fclt_varts['var30day'].shift(3)))
 
-
-def FIG7v2(): #produces figure 7
+def FIG10():
+    ## Spead and calibration of regregression vs no model. 
     import matplotlib.gridspec as gridspec
-    ## loading the data
-    ds = gpd.read_parquet(settings.dFAD_DATA) 
-    Forecast_data = settings.FORECAST_DIR / 'cmems_bias_pers_meanremoved_2026.csv'
-    fc = pd.read_csv(Forecast_data)
-    output_data = settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026_vars.nc'
+    def plot_reliability_diagram(merged, q_data, fig=None, ax=None, label=None, plot_diagonal=True, subtitle = None): 
+        """Plots a reliability diagram with forecast probability (q value based on the initial conditions from the observed displacement error)
+        vs frequency on the y axis. 
+        merged has already been filtered to one leadtime window"""
+        if fig is None: 
+            fig, ax = plt.subplots()
+        qs = q_data.q.values
+        observed_frequencies = np.zeros_like(qs)
 
-    fc["Time"] = pd.to_datetime(fc["Time"])
-    fc['error_km'] = funcs.haversine_df(fc, "lat_true", "lon_true", "lat_forcast", "lon_forcast")
-    ## Unpacking True dFAD data into one list
-    longlist = funcs.generate_longlist(ds, extra_columns=['mapped_v', 'mapped_v_oscar', 'mapped_u', 'mapped_u_oscar'])
-    longlist = longlist.rename(columns={'mapped_v': 'v_mapped', 'mapped_v_oscar': 'v_mapped_OSCAR',
-                                        'mapped_u': 'u_mapped', 'mapped_u_oscar': 'u_mapped_OSCAR'})
+        for i, q in enumerate(qs):
+            q_i = q_data.sel(q=q)
+            # Compute the predicted error threshold for each observation given its initial conditions
+            predicted_threshold = (q_i.Intercept.values
+                                + q_i.initial_speed_dif_mag.values * merged['initial_speed_dif_mag']
+                                + q_i.initial_lat.values * merged['initial_lat']
+                                + q_i.var_rolling.values * merged['var_rolling'])
+            # Fraction of actual errors below the predicted threshold
+            observed_frequencies[i] = (merged['error_km'] < predicted_threshold).mean()
 
-    merged = opf.merge_forecast_true(fc, longlist)
-    merged = opf.add_starttime(merged)
-    merged["speed"] = np.sqrt(merged.x_speed**2 + merged.y_speed**2)
-    merged = opf.calc_intial_speed_dif(merged)
-    merged = opf.calc_iniial_lat(merged)
-    merged = opf.calc_intial_dFAD_var(merged, longlist, window = 30, center = False)
-    # Data setup for figures 7+ (binned error analysis)
-    outputs = xr.load_dataset(output_data)
+        ax.plot(qs, observed_frequencies, marker='o', label=label)
+        if plot_diagonal:
+            ax.plot([0, 1], [0, 1], 'k--', label='Perfect calibration')
+        ax.set_xlabel('Forecast quantile', fontsize=12)
+        ax.set_ylabel('Observed frequency', fontsize=12)
+        title = ''
+        if subtitle is not None:
+            title += subtitle
+        ax.set_title(title, fontsize=14, fontweight='bold')
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1)
+        return fig, ax
 
-    angle_var = "initial_angle"
-    speed_var = "initial_speed_dif_mag"
-    lat_var  = "initial_lat"
-    target_leadtime = 24*3
-    target_quantile = 0.7
+    filtered = opf.filter_forecastdata_regression_bin(merged, leadtime=24*4, leadtime_window_size=2, initial_lat=7, initial_lat_window_size=1, 
+                                                inital_speed_dif_mag=0.6, initial_speed_dif_window=0.3, 
+                                                var_rolling= 0.1, var_rolling_window=0.1)
+    qdata = xr.load_dataset(settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026_vars.nc')
+    q_empty = opf.quantile_regression(merged, timerange= [64,80], use_var=False, use_lat=False,  use_speed_dif=False)
+    fig = plt.figure(figsize= (8,8), dpi  =400)
+    gs = gridspec.GridSpec(3,2, height_ratios=[1,0.2,0.8])
+    ax0 = fig.add_subplot(gs[0,0])
+    ax1 = fig.add_subplot(gs[0,1])
+    lax = fig.add_subplot(gs[1,:])
+    ax2 = fig.add_subplot(gs[2,:])
+    filtered = opf.filter_forecastdata_regression_bin(merged, 72)
+    for i in range(1, 13):
+        filter_month = opf.filter_forecastdata_month(filtered.copy(), i)
+        fig, ax0 = plot_reliability_diagram(filter_month, q_empty.sel(leadtime = 72, method = 'nearest'),
+                                            label=i, fig=fig, ax=ax0, plot_diagonal=False,
+                                            subtitle= r'$Error_{q,72} ()$')
+        fig, ax1 = plot_reliability_diagram(filter_month, qdata.sel(leadtime=72, method='nearest'),
+                                label=i, fig=fig, ax=ax1, plot_diagonal=False,
+                                subtitle= r'$Error_{q,72} (U_{error}, lat, Var_{30day})$')
+                                #subtitle= r'$Error_{q,t_l} (U_{error}, lat)$')
+                                #subtitle= r'$Error_{q,t_l} (U_{error}, Var_{30day})$')
+    ax0.plot([0, 1], [0, 1], 'k--', label='Perfect calibration')
+    ax1.plot([0, 1], [0, 1], 'k--', label='Perfect calibration')
+    handles, labels = ax1.get_legend_handles_labels()
+    lax.legend(handles, labels, title='Month', loc='center', ncol=7)
+    lax.axis('off')
 
-    merged = merged.sort_values(by = "leadtime")
-    target_leadtime_lower = target_leadtime - 4
-    merged_start = merged.query("leadtime > @target_leadtime_lower").drop_duplicates(subset = ["BuoyID", "starttime"])
-    target_leadtime_upper = target_leadtime + 4
-    merged_start = merged_start.query("leadtime < @target_leadtime_upper")
+    ## plotting spread 
+    def plot_distribution_of_errors(merged_forecast, q_data, fig = None , ax = None, lower_pred = [20,40], upper_pred = [60,80], nbins = 20, leadtime = 72, q = 0.7):
+        q_data = q_data.sel(q = q, leadtime = leadtime, method = 'nearest')
+        if (fig or ax) is None: 
+            fig, ax = plt.subplots()
+        merged_forecast['predicted'] = (q_data.Intercept.values
+                        + q_data.initial_speed_dif_mag.values * merged_forecast['initial_speed_dif_mag'].values
+                        + q_data.initial_lat.values * merged_forecast['initial_lat'].values
+                        + q_data.var_rolling.values * merged_forecast['var_rolling'].values)
+        #print(merged_forecast['predicted'].describe())
+        merged_lower = merged_forecast[(merged_forecast.predicted >= lower_pred[0]) & (merged_forecast.predicted <= lower_pred[1] )]
+        merged_upper = merged_forecast[(merged_forecast.predicted >= upper_pred[0]) & (merged_forecast.predicted <= upper_pred[1] )]
+        print(len(merged_lower))
+        print(len(merged_upper))
 
-    # Create 2D bins
-    speed_bins = np.linspace(0, 1, 8)
-    lat_bins = np.arange(4.5,7.75,0.5)
-    #speed_bins = np.delete(speed_bins, [-3,-2])
+        ax.hist(merged_upper['error_km'], bins = nbins, density=True, facecolor= 'none', edgecolor ='b', label = f'[{upper_pred[0]}, {upper_pred[1]}]')
+        ax.hist(merged_lower['error_km'], bins = nbins, density=True, facecolor= 'none', edgecolor ='g', label = f'[{lower_pred[0]}, {lower_pred[1]}]')
 
-    merged_start["speed_bin"] = pd.cut(merged_start[speed_var], speed_bins)
-    merged_start["lat_bin"] = pd.cut(merged_start["initial_lat"], lat_bins)
+        lower_median = merged_lower['error_km'].median()
+        upper_median = merged_upper['error_km'].median()
+        delta_median = upper_median - lower_median
+        ax.axvline(lower_median, color='g', linestyle='--', linewidth=1.5, alpha =0.7)
+        ax.axvline(upper_median, color='b', linestyle='--', linewidth=1.5, alpha =0.7)
+        y_annot = ax.get_ylim()[1] * 0.9
+        ax.annotate('', xy=(upper_median, y_annot), xytext=(lower_median, y_annot),
+                    arrowprops=dict(arrowstyle='<->', color='k'))
+        ax.text((lower_median + upper_median) / 2, y_annot*0.83, f'$\\Delta$median \n{delta_median:.1f} km',
+                ha='center', va='bottom', fontsize=9)
 
-    # need to to get the larget intercelts from the regression
-    q  = outputs.sel(leadtime = target_leadtime, q=target_quantile,  method = 'nearest')      
+        ax.legend(title= f'Predicted error q: {q}')
+        ax.set_xlabel('Observed Forecast displacement error (km)')
+        ax.set_ylabel('Fequancy')
+        title = 'Observed Errors Binned by Predicted Errors' + f'\n $leadtime: {{{leadtime}}}$'
+        ax.set_title(title,fontweight='bold')
+        return fig, ax 
 
-    X,Y = np.meshgrid( lat_bins, speed_bins)
+    filtered = opf.filter_forecastdata_regression_bin(merged, leadtime=24*3, leadtime_window_size=2)
 
-    # Each subplot covers a range of 30-day rolling dFAD velocity variance,
-    # represented in the background contour by a single representative value.
-    var_ranges = [(0, 0.06), (0.06, 0.16)]
-    var_reps = [0.05, 0.1]
-    fig = plt.figure(figsize = (12,6), dpi = 400)
-    gs = gridspec.GridSpec(2,5, width_ratios = [0.3,1,1,0.3,0.05], height_ratios = [1,0.25])
-    ax0 = fig.add_subplot(gs[0,0:2])
-    ax1 = fig.add_subplot(gs[0,2:4])
-    cax = fig.add_subplot(gs[0,4])
-    hax = fig.add_subplot(gs[1,1:3])
-    
-
-    # box plot
-    # hax.hist(merged_start.var_rolling, bins = 20)
-    hax.boxplot(merged_start.var_rolling, orientation='horizontal', widths =0.75 )
-    hax.spines['bottom'].set_visible(False)
-    hax.spines['right'].set_visible(False)
-    hax.spines['left'].set_visible(False)
-    hax.tick_params(labelleft=False)
-    hax.set_yticks([])
-    hax.set_yticklabels([])
-    hax.xaxis.tick_top()
-    hax.set_title(r'Distribution of $\sigma^2_{30day}$',bbox=dict(facecolor='white', pad=0.5,edgecolor = 'none'))
-    hax.text(-0.01, 0.8, r'$\sigma^2_{30day}$', rotation = 90,transform=hax.transAxes, 
-             bbox = dict(facecolor ='white',edgecolor = 'k', lw = 1))
-    hax.axvline(var_reps[0], color ='grey', lw =0.8)
-    hax.axvline(var_reps[1], color ='grey', lw =0.8)
-    axs = [ax0, ax1]
-    for ax, (var_lo, var_hi), var_rep in zip(axs, var_ranges, var_reps):
-        error_values = (q.Intercept.values + q.initial_lat.values*X
-                        + q.initial_speed_dif_mag.values*Y + q.var_rolling.values*var_rep)
-        cbar = ax.contourf(X,Y,error_values, levels = 40, cmap='RdYlGn_r', vmin=30, vmax=90)
-
-        subset = merged_start.query("var_rolling >= @var_lo and var_rolling < @var_hi")
-        grouped = subset.groupby(["lat_bin", "speed_bin"], observed=False)['error_km']
-        binned = grouped.quantile(target_quantile).rename('error_km').reset_index()
-        counts = grouped.size().rename('count').reset_index()
-        binned = pd.merge(binned, counts, on = ['lat_bin', 'speed_bin'], how = 'left')
-        binned = binned[binned['count'] > 0]
-
-        # Simple bin center (midpoint of the interval), not the data-weighted center
-        binned['initial_lat'] = binned['lat_bin'].apply(lambda iv: iv.mid).astype(float)
-        binned['initial_speed_dif_mag'] = binned['speed_bin'].apply(lambda iv: iv.mid).astype(float)
-        binned['predicted_errors'] = (q.Intercept.values
-                                       + q.initial_speed_dif_mag.values*binned['initial_speed_dif_mag']
-                                       + q.initial_lat.values*binned['initial_lat']
-                                       + q.var_rolling.values*var_rep)
-
-        sizes = binned['count'] / 1000 * 100
-        scatter = ax.scatter(binned['initial_lat'], binned['initial_speed_dif_mag'], s = sizes,
-                   facecolor = 'none', edgecolor = 'black', linewidth = 1.2,alpha = 0.75)
-
-        ax.set(xlim = [4.5,7.5])
-        ax.set_xlabel("Initial latitude")
-        ax.set_ylabel("Initial Speed Difference")
-        #ax.set_title(f"var_rolling: [{var_lo:.2f}, {var_hi:.2f})\nz = {q.Intercept:.2f} +{q.initial_lat:.3f}* lat + {q.initial_speed_dif_mag:.2f} *" + r"$u_{error}$" + f" + {q.var_rolling:.2f}*{var_rep}", fontsize = 9)
-        ax.set_title(r'$\sigma^2_{30day}$:' f' {var_rep}')
-        R_s = 1 - np.sum((binned.error_km - binned.predicted_errors)**2)/np.sum((binned.error_km - np.mean(binned.error_km))**2)
-        print(f'Corrilation between regression qunatile and observed quantile for var_rolling [{var_lo}, {var_hi}): {R_s:.2f}')
-
-    # Dot-size key, placed to the right of the colorbar
-    handles, labels = scatter.legend_elements(prop="sizes", num=5, func = lambda x : x*10, markerfacecolor= 'none')
-    ax0.legend(handles, labels, title="# of forecasts", loc="upper right")
-    
-
-    fig.suptitle(
-    r"Predicted Error Based off $u_{error}$, $lat$ and $\sigma^2_{30day}$"
-    f"\n$E_{{{target_quantile}, {target_leadtime}}}(u_{{error}}, lat, \\sigma^2_{{30day}}) = {{{ q.Intercept.values:0.2f}}} + {{{ q.initial_speed_dif_mag.values:0.2f}}}*u_{{error}} {{{q.initial_lat.values:0.2f}}}*lat + {{{q.var_rolling.values:0.2f}}}*\\sigma^2_{{30day}}$"
-                )
-    #fig.suptitle(r"Predicted Error Based off $y_{error}$, $lat_i$ and $\sigma^2_{30day}$" f"\nQuantile: {target_quantile:.2f} at lead time: {target_leadtime} hr.\nDot size scaled by sample count per bin")
-    fig.colorbar(cbar, cax = cax, label = "Error (km)")
-    output_name = plot_outputpath / f'FIG7v2.{FILE_FORMAT}'
+    fig, ax2 = plot_distribution_of_errors(filtered, qdata, lower_pred=[10,30], upper_pred=[60, 80], nbins=30, fig= fig, ax= ax2)
+    fig.suptitle('Calibration', fontweight ='bold')
     fig.tight_layout()
-
-    # Shade a triangle connecting each panel's top corners to its representative
-    # var_rolling value on the box-plot's x-axis, showing where in the
-    # sigma^2_30day distribution that panel sits.
-    from matplotlib.patches import Polygon
-    for ax, var_rep in zip(axs, var_reps):
-        apex = fig.transFigure.inverted().transform(hax.get_xaxis_transform().transform((var_rep, 1)))
-        top_left = fig.transFigure.inverted().transform(ax.transAxes.transform((0, 0)))
-        top_right = fig.transFigure.inverted().transform(ax.transAxes.transform((1, 0)))
-        triangle = Polygon([apex, top_left, top_right], closed=True, transform=fig.transFigure,
-                            facecolor='lightgrey', edgecolor='grey', linewidth=0.8,
-                            alpha=0.3, zorder=0, clip_on=False)
-        fig.add_artist(triangle)
-
+    output_name = plot_outputpath / f'FIG10.{FILE_FORMAT}'
     fig.savefig(output_name, format=FILE_FORMAT)
-    print(f'Figure7 saved to: {output_name}')
-    
+    print(f'Figure10: saved to: {output_name}')
+
+
+
 if __name__ =='__main__': 
     import argparse
 
-    all_targets = [ 'table1', 'FIG5', 'FIG6', 'FIG7', 'FIG8', 'FIG9','FIG7v2']
+    all_targets = [ 'table1', 'FIG5', 'FIG6', 'FIG7', 'FIG8', 'FIG9', 'FIG10']
     func_map = {
         'table1': table1,
         'FIG5':   FIG5,
@@ -878,7 +878,7 @@ if __name__ =='__main__':
         'FIG7':   FIG7,
         'FIG8':   FIG8,
         'FIG9' : FIG9,
-        'FIG7v2': FIG7v2
+        'FIG10' : FIG10, 
     }
 
     parser = argparse.ArgumentParser(description='Generate figures and tables for the dFAD forecasting paper.')

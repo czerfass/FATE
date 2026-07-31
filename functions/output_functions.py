@@ -338,6 +338,7 @@ def merged_dataframe_add_all_columns(forecast:pd.DataFrame, dFAD:gpd.GeoDataFram
     forecast["Time"] = pd.to_datetime(forecast["Time"])
     merged  = merge_forecast_true(forecast, longlist)
     merged =  add_starttime(merged)
+    merged["speed"] = np.sqrt(merged.x_speed**2 + merged.y_speed**2)
     merged =  calc_iniial_lat(merged)
     merged =  calc_intial_speed_dif(merged)
     merged = calc_intial_dFAD_var(merged, longlist)
@@ -489,7 +490,35 @@ def Querry_IDs_startdates(dFADs: gpd.GeoDataFrame, forecasts: pd.DataFrame, inde
         print(f'Chosen starttime: {starttime}) {starttimes[starttime]}')
 
     return index, starttime
-    
-    
 
+
+def filter_forecastdata_regression_bin(forecast_file, 
+                                       leadtime: float, leadtime_window_size:float = 4, 
+                                       initial_lat = None, inital_speed_dif_mag = None, var_rolling = None, 
+                                       initial_lat_window_size= 0.5, initial_speed_dif_window = 0.2, var_rolling_window = 0.05):
+    if leadtime is not None: 
+        min_leadtime = leadtime - leadtime_window_size/2
+        max_leadtime = leadtime + leadtime_window_size/2
+        forecast_file = forecast_file[(forecast_file.leadtime >= min_leadtime) & (forecast_file.leadtime <= max_leadtime)]
+
+    if initial_lat is not None:
+        min_lat = initial_lat - initial_lat_window_size/2 
+        max_lat = initial_lat + initial_lat_window_size/2 
+        forecast_file = forecast_file[(forecast_file.initial_lat >= min_lat) & (forecast_file.initial_lat <= max_lat)]
+
+    if inital_speed_dif_mag is not None:
+        min_speed = inital_speed_dif_mag - initial_speed_dif_window/2
+        max_speed = inital_speed_dif_mag + initial_speed_dif_window/2
+        forecast_file = forecast_file[(forecast_file.initial_speed_dif_mag >= min_speed) & (forecast_file.initial_speed_dif_mag <= max_speed)]
+
+    if var_rolling is not None:
+        min_var = var_rolling - var_rolling_window/2
+        max_var = var_rolling + var_rolling_window/2
+        forecast_file = forecast_file[(forecast_file.var_rolling >= min_var) & (forecast_file.var_rolling <= max_var)]
+        
+    return forecast_file.copy()
+    
+def filter_forecastdata_month(forecast_file, month_index):
+    forecast_file['month'] = forecast_file.starttime.dt.month
+    return forecast_file[forecast_file['month'] == month_index]
     
