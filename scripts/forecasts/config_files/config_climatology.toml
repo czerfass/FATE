@@ -1,5 +1,5 @@
-output_name = "Test_output"
-parallel_cores = 10
+output_name = "climatology"
+parallel_cores = 128
 startdate = "2022-01-01"
 enddate = "2025-12-31"
 particles = "dFADs"  # Options: [dFADs, drifters]

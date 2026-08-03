@@ -2,10 +2,10 @@ output_name = "Test_output"
 parallel_cores = 1
 startdate = "2025-01-9"
 enddate = "2025-01-10"
-particles = "drifters"  # Options: [dFADs, drifters]
+particles = "dFADs"  # Options: [dFADs, drifters]
 dynamical = true
-currents_file = "climatology"  #options [cmems, OSCAR, climatology, filename] relative to settings.DATADIR
-wind_stokes_file = "ERA5"  #options [ERA5, filename] relateive to settings.DATA_DIR
+currents_file = "unet_2025.nc"  #options [cmems, OSCAR, climatology, filename] filename relative to settings.DATADIR
+wind_stokes_file = "ERA5"  #options [ERA5, filename] filename relateive to settings.DATA_DIR
 forecast_length = 8  #length of Forecasts in Days. ##only changes runtime of model.
 persistence = true
 persistence_window = 2
@@ -17,8 +17,8 @@ stokes_drift = false
 
 [GLORYs_correction]
 currents = [
-    0.7765960714010934,
-    0.08204293217317053,
+    0.7820821762678563,
+    0.08961080150384415,
 ]
 wind = [
     0.0,
@@ -29,8 +29,8 @@ stokes = [
     0.0,
 ]
 Uo_clim_mean = [
-    0.16402496710413644,
-    0.06704084089162302,
+    0.18725539158000012,
+    0.06413386813728349,
 ]
 U_dfad_mean = [
     0.16376807816904695,
