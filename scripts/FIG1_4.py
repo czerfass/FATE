@@ -21,9 +21,36 @@ import functions.funcs as funcs
 import functions.settings as settings
 import xarray as xr
 import functions.plotting as plot
+from matplotlib.axes import Axes
+from matplotlib.transforms import ScaledTranslation
+import matplotlib as mpl
 
 FILE_FORMAT = 'pdf'  # default output format, overridden via --png CLI flag
 
+
+def label_subplots(axs, pad_pts=None):
+    # normalize input to a flat list
+    if isinstance(axs, Axes):
+        axs = [axs]
+    else:
+        axs = list(np.ravel(axs))   # handles arrays from plt.subplots
+
+    labels = 'abcdefghi'
+
+    for ax, lab in zip(axs, labels):
+        fig = ax.figure
+        # use the same pad the title uses, unless overridden
+        pad = mpl.rcParams["axes.titlepad"] if pad_pts is None else pad_pts
+
+        # offset in points, converted to display units
+        offset = ScaledTranslation(-0.6 * pad / 72,   # a little to the left
+                                    pad / 72,          # same height as the title
+                                    fig.dpi_scale_trans)
+
+        ax.text(0.0, 1.0, f'{lab})',
+                transform=ax.transAxes + offset,
+                fontsize=12, va='bottom', ha='right')
+    return axs
 
 def FIG1():
     print('Starting FIG1')
@@ -243,8 +270,9 @@ def FIG2():
 
     ax.text(40, 7.8, 'Geofenced Boundary', ha = 'center', fontsize = 7, alpha = 0.6)
     fig.tight_layout()
-    ax.text(-0.1, 1.1, 'a)', transform=ax.transAxes, fontsize=12, va='top')
-    ax1.text(-0.1, 1.1, 'b)', transform=ax1.transAxes, fontsize=12, va='top')
+    # ax.text(-0.1, 1.1, 'a)', transform=ax.transAxes, fontsize=12, va='top')
+    # ax1.text(-0.1, 1.1, 'b)', transform=ax1.transAxes, fontsize=12, va='top')
+    ax, ax1 = label_subplots([ax, ax1])
     FIG2name = settings.FIGURES_PAPER_DIR / f'FIG2.{FILE_FORMAT}'
 
     fig.savefig(FIG2name, format=FILE_FORMAT)
@@ -278,6 +306,7 @@ def FIG3():
         ntrajs.append(len(ntraj))
     ## Autocorrilation of drifters 
     data, ntraj = auto.calc_autocorrilation(drifters, 7, Method = method, maxdt= 26, dt = 4)
+    print(len(ntraj))
     if bootstrap: 
         print('starting bootstrapping')
         data = auto.block_bootstrap(data,n_resamples,blocksize)
@@ -307,6 +336,7 @@ def FIG3():
         ## also fit exponetials to these 
         xdata = data.index / np.timedelta64(24, 'h')
         popt, _ = curve_fit(func, xdata, data.R, p0=[1, 1, 0], maxfev=5000)
+        print(popt[1])
         xfit = np.linspace(0, xdata.max(), 200)
         if exponetial:
             ax0.plot(xfit, func(xfit, *popt), linestyle='--', color=colors[i], alpha=0.8,
@@ -402,6 +432,7 @@ def FIG3():
     shared_ax.set_title("Mean Power Spectral Density", pad = 20)
     shared_ax.tick_params(labelcolor='none',top=False, bottom=False, left=False, right=False)
     fig.tight_layout()
+    ax0, ax1, ax2 = label_subplots(axs=[ax0,ax1,ax2])
 
     FIG3_name  = settings.FIGURES_PAPER_DIR / f'FIG3.{FILE_FORMAT}'
     fig.savefig(FIG3_name, format=FILE_FORMAT)

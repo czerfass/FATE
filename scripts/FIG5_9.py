@@ -8,6 +8,7 @@ import functions.output_functions as opf
 import xarray as xr
 import os
 import functions.settings as settings
+from FIG1_4 import label_subplots
 
 """Genrates Regression for forecast errors. Error(qauntile, leadtime, initial_speed_dif, latitude)
 """
@@ -213,7 +214,8 @@ def FIG5():
     fig.legend(loc='upper center', bbox_to_anchor=(3.2/7, 0.08),
             fancybox=True, shadow=True, ncol=3)
     fig.suptitle("Forecasting Position Errors by method \n dFADs 2022/01 - 2026/01")
-    fig.set_facecolor("#FFFFFF")
+    ax0, ax1, ax2 = label_subplots([ax0, ax1, ax2])
+
     fig.tight_layout()
     plt.subplots_adjust(bottom=0.1)
     fig.savefig( settings.FIGURES_PAPER_DIR /  f"FIG5.{FILE_FORMAT}", format=FILE_FORMAT)
@@ -279,8 +281,8 @@ def table1(): # table1
                          index= Model_names)
     d0 = ''
     # d1 = r'$U = Z_1 * U^{\prime})$'
-    eq1 = '7a'
-    eq2 = '7b'
+    eq1 = '8a'
+    eq2 = '8b'
     Eqs = [ eq1, eq1, eq1, eq1, eq1, eq1, eq2, eq2, eq2]
 
     table.index.name = 'Model (m)'
@@ -407,6 +409,7 @@ def FIG6(): # FIG 6
     ax3.set_xlim(0,1)
 
     fig.tight_layout()
+    ax1, ax, ax2, ax3 = label_subplots([ax1, ax, ax3, ax2])
     output_name  = plot_outputpath / f'FIG6.{FILE_FORMAT}'
     fig.savefig(output_name, format=FILE_FORMAT)
     print(f'Figure6 Saved to: {output_name}')
@@ -541,6 +544,7 @@ def FIG7(): #produces figure 7
                             facecolor='lightgrey', edgecolor='grey', linewidth=0.8,
                             alpha=0.3, zorder=0, clip_on=False)
         fig.add_artist(triangle)
+    ax0 ,ax1, hax = label_subplots([ax0 ,ax1, hax])
     output_name = plot_outputpath / f'FIG7.{FILE_FORMAT}'
     fig.savefig(output_name, format=FILE_FORMAT)
     print(f'Figure7 saved to: {output_name}')
@@ -559,6 +563,7 @@ def FIG8():  ## produces figure 8
     ax0 , ax1 = axs.flatten()
     cones.plot_Forecast_from_dFAD_index([merged_fc0], dFADs, qdata, 255, 2, fig, ax0)
     cones.plot_Forecast_from_dFAD_index([merged_fc0], dFADs, qdata, 278, 1, fig, ax1)
+    ax0, ax1 = label_subplots([ax0,ax1])
     output_name = plot_outputpath / f'FIG8.{FILE_FORMAT}'
     fig.savefig(output_name, format=FILE_FORMAT)
     print(f'Figure7: saved to: {output_name}')
@@ -748,6 +753,7 @@ def FIG9():
     #     ax.text(0.02, 0.98, letter, transform=ax.transAxes,
     #             fontsize=12, fontweight='bold', va='top')
     fig.tight_layout()
+    ax0, ax22, ax3 = label_subplots([ax0, ax22, ax3])
     output_name = plot_outputpath / f'FIG9.{FILE_FORMAT}'
     fig.savefig(output_name, format=FILE_FORMAT, bbox_inches='tight')
     print(f'Figure8 saved to: {output_name}')
@@ -861,6 +867,7 @@ def FIG10():
     fig, ax2 = plot_distribution_of_errors(filtered, qdata, lower_pred=[10,30], upper_pred=[60, 80], nbins=30, fig= fig, ax= ax2)
     fig.suptitle('Calibration', fontweight ='bold')
     fig.tight_layout()
+    ax0, ax1, ax2 = label_subplots([ax0, ax1, ax2])
     output_name = plot_outputpath / f'FIG10.{FILE_FORMAT}'
     fig.savefig(output_name, format=FILE_FORMAT)
     print(f'Figure10: saved to: {output_name}')
