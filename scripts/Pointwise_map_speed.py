@@ -26,6 +26,7 @@ import argparse
 parser = argparse.ArgumentParser(description='Pointwise map speed script')
 parser.add_argument('--drifter', action='store_true', help='Load drifter file instead of dFADs file')
 parser.add_argument('--use_interp_data', action='store_true', help ='Loads drifter file that has been interpolated onto even time incuments')
+parser.add_argument('--file',type=str, default= None, help = 'Interpolates points from additional file, provide file path relative to settings.DATA_DIR' )
 args = parser.parse_args()
 
 ## loaddatasets to be intermpolated 
@@ -40,7 +41,7 @@ if args.drifter:
 else:
     if args.use_interp_data:
         raise ValueError('Do not have interpilated dFAD data, currently use this flag only with drifter data, use drifter data with --drifter')
-    input_file = r'SAT_MI_FAD_cleanedspeeds_2026-01-01.parquet'
+    input_file = settings.dFAD_DATA_UNMAPPED
     output_file = settings.dFAD_DATA
 print(f'Loading: {input_file}')
 dFADs = gpd.read_parquet(data_path / input_file)
@@ -51,6 +52,10 @@ print(f'Output file will be: {output_file}')
 cmems = xr.open_dataset(settings.GLORYS_FILE)
 oscar = xr.open_dataset(settings.OSCAR_FILE)
 era   = xr.open_dataset(settings.ERA5_FILE)
+if args.file is not None: ## loads extra file
+    print(f'trying to load extra file at {settings.DATA_DIR / args.file}') 
+    extra_file = xr.open_dataset(settings.DATA_DIR / args.file)
+    print(f'loaded extra file')
 
 #geos = xr.open_dataset(data_path + GEOS_file) ## need to remove to get the entire dFAD dataset back, GEOS is only one year
 
@@ -64,6 +69,11 @@ dFADs['MinOfDate'] = pd.to_datetime(dFADs['MinOfDate'])
 dFADs = dFADs[dFADs["MinOfDate"] > max(mins)]
 dFADs = dFADs[dFADs["MaxOfDate"] < min(maxs)]
 dFADs = dFADs.reset_index(drop = True)
+
+##interpolating extra File
+if args.file is not None: 
+    print('starting extra File')
+    dFADs = Add_interp_currents(dFADs, extra_file.vo , extra_file.uo, tag = '_unet')
 
 ## Interpolate ield onto dFAD locations 
 print('starting GLORYs')
