@@ -943,7 +943,7 @@ def generate_longlist(ds:gpd.GeoDataFrame, extra_columns = []):
 
     return longlist
 
-def Add_interp_currents(data: gpd.GeoDataFrame, vo:xr.Dataset, uo:xr.Dataset, tag = '', depth = 13.4671)->gpd.GeoDataFrame:
+def Add_interp_currents(data: gpd.GeoDataFrame, vo:xr.Dataset, uo:xr.Dataset, tag = '', depth = 13.4671, longitude = True)->gpd.GeoDataFrame:
     """
     interpolation of velocity field onto dFAD track points.
     spatial + temporal interpolation 
@@ -978,10 +978,16 @@ def Add_interp_currents(data: gpd.GeoDataFrame, vo:xr.Dataset, uo:xr.Dataset, ta
     lons_da  = xr.DataArray(all_lons,  dims="points")
 
     # xarray linear-interpolates in lat, lon, time 
-    v_vals = (vo.interp(latitude=lats_da, longitude=lons_da, time=times_da, method="linear")
-                .values.astype(float))
-    u_vals = (uo.interp(latitude=lats_da, longitude=lons_da, time=times_da, method="linear")
-                .values.astype(float))
+    if longitude:
+        v_vals = (vo.interp(latitude=lats_da, longitude=lons_da, time=times_da, method="linear")
+                    .values.astype(float))
+        u_vals = (uo.interp(latitude=lats_da, longitude=lons_da, time=times_da, method="linear")
+                    .values.astype(float))
+    else: 
+        v_vals = (vo.interp(latitude=lats_da, time=times_da, method="linear")
+                            .values.astype(float))
+        u_vals = (uo.interp(latitude=lats_da, time=times_da, method="linear")
+                            .values.astype(float))
 
     # Re-split flat results back into per-dFAD lists 
     idx = 0

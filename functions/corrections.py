@@ -44,13 +44,18 @@ def Regression3(data, U='U', Uo='Uo', W='W', Ust='Ust'):
     return coefficients
 
 
-def calc_R_anything(U, W):
+def calc_R_anything(U, W, mean:str| np.ndarray = 'mean'):
     """
     u(u,v) 
     U = u + iv , W = u + iv 
     """
-    U = U - np.mean(U)
-    W = W - np.mean(W)
+    if isinstance(mean, str):
+        U = U - np.mean(U)
+        W = W - np.mean(W)
+    else:
+        U = U - mean
+        W = W - mean
+
     num = np.mean(np.conjugate(U)*W)
     a = np.mean(np.conjugate(U)*U)
     b = np.mean(np.conjugate(W)*W)
