@@ -67,3 +67,17 @@ def regression_u(longlist, coefficients, Uo='Uo', W='W', suffix=None):
     W_anom  = longlist[W]  - longlist[W].mean()
     longlist['Ureg_' + suffix] = coefficients[0]*Uo_anom + coefficients[1]*W_anom + longlist['U'].mean()
     return longlist
+
+def calc_pearson(u, w, mean='mean'):
+    if isinstance(mean, str):
+        u = u - np.mean(u)
+        w = w - np.mean(w)
+    else:
+        u = u - mean
+        w = w - mean
+
+    num = np.mean(u * w)
+    a = np.mean(u * u)
+    b = np.mean(w * w)
+
+    return num / np.sqrt(a * b)

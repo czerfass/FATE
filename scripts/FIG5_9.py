@@ -844,15 +844,15 @@ def FIG10():
         ax.hist(merged_upper['error_km'], bins = nbins, density=True, facecolor= 'none', edgecolor ='b', label = f'[{upper_pred[0]}, {upper_pred[1]}]')
         ax.hist(merged_lower['error_km'], bins = nbins, density=True, facecolor= 'none', edgecolor ='g', label = f'[{lower_pred[0]}, {lower_pred[1]}]')
 
-        lower_median = merged_lower['error_km'].median()
-        upper_median = merged_upper['error_km'].median()
-        delta_median = upper_median - lower_median
-        ax.axvline(lower_median, color='g', linestyle='--', linewidth=1.5, alpha =0.7)
-        ax.axvline(upper_median, color='b', linestyle='--', linewidth=1.5, alpha =0.7)
+        lower_q = merged_lower['error_km'].quantile(0.7)
+        upper_q = merged_upper['error_km'].quantile(0.7)
+        delta_median = upper_q - lower_q
+        ax.axvline(lower_q, color='g', linestyle='--', linewidth=1.5, alpha =0.7)
+        ax.axvline(upper_q, color='b', linestyle='--', linewidth=1.5, alpha =0.7)
         y_annot = ax.get_ylim()[1] * 0.9
-        ax.annotate('', xy=(upper_median, y_annot), xytext=(lower_median, y_annot),
+        ax.annotate('', xy=(upper_q, y_annot), xytext=(lower_q, y_annot),
                     arrowprops=dict(arrowstyle='<->', color='k'))
-        ax.text((lower_median + upper_median) / 2, y_annot*0.83, f'$\\Delta$median \n{delta_median:.1f} km',
+        ax.text((lower_q + upper_q) / 2, y_annot*0.83, f'$\\Delta$0.7 quantile \n{delta_median:.1f} km',
                 ha='center', va='bottom', fontsize=9)
 
         ax.legend(title= f'Predicted error q: {q}')

@@ -103,12 +103,15 @@ def Kingman_obj():
     import shapely as shp
     return shp.points(-162.41667, 6.3833,)
 
-def distance_from_Palymra(ds):
+def distance_from_Palymra(ds, point:str |sp.Point = 'palmyra', column_name = 'distance_km'):
 
     """Adds collum to ds that produces distance of closest point to palmyra
     This is not the closest point the dFad has gone to palmyra only the distance of the nearest gps location. """
     from shapely.ops import nearest_points
-    Palmyra = Palmyra_obj()
+    if isinstance(point, str):
+        Palmyra = Palmyra_obj()
+    else: 
+        Palmyra =point
     ds["Nearest_point"] = nearest_points(ds["geometry"], Palmyra)[0]
     lat1 = np.array(ds["Nearest_point"].y)
     lon1 = np.array(ds["Nearest_point"].x)
@@ -116,7 +119,7 @@ def distance_from_Palymra(ds):
     for n in range(0,len(lat1)):
         temp = haversine_dist(lat1[n], lon1[n], Palmyra.y , Palmyra.x)
         distance.append(temp)
-    ds["distance_km"] = distance
+    ds[column_name] = distance
     return ds
 
 def samplefreq(ds):

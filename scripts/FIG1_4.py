@@ -220,10 +220,13 @@ def FIG2():
 
     box7 = climat.sel(lat = slice(0, 10), lon = slice(-163.75, -160.5))
     box7 = box7.mean(dim = "lon")
-
-    zonalm = longlist.x_speed.mean()
+    box = climat.sel(lat = slice(4.5, 7.75), lon = slice(-163.75, -160.5))
+    #zonalm = longlist.x_speed.mean()
+    zonalm = profiles[[1,2,3,4]].mean().mean()
+    zonalm_clim = box.uo.mean(dim = ['lon', 'lat', 'ClimatologicalMonth'])
     zonalstd = longlist.x_speed.std()
     merdianalm = longlist.y_speed.mean()
+    merdianalm_clim = box.vo.mean(dim = ['lon', 'lat', 'ClimatologicalMonth'])
     merdianalstd = longlist.y_speed.std()
 
 
@@ -253,9 +256,10 @@ def FIG2():
     ax1.plot([], [], c='k', ls='--', label='climatology') ## too be added to legend 
     ax1.legend(loc='upper center', bbox_to_anchor=(3.2/7, -0.12),
             fancybox=True, shadow=True, ncol=3)
-    # text = f'mean     $\\sigma$    \n zonal: {zonalm:0.2f} $\\pm${zonalstd:0.2f} \n meridonal: {merdianalm:0.2f} $\\pm${merdianalstd:0.2f}'
-    # ax1.text(0.95,0.05,text,  transform=ax1.transAxes,
-    #             ha="right", va="bottom", fontsize=9, bbox=dict(boxstyle="round,pad=0.25", facecolor="white", alpha=0.7, edgecolor="black"))
+    #text = f'mean     $\\sigma$    \n zonal: {zonalm:0.2f} $\\pm${zonalstd:0.2f} \n meridonal: {merdianalm:0.2f} $\\pm${merdianalstd:0.2f}'
+    text = f'dFADs     Clim\n mean zonal: {zonalm:0.2f}     {zonalm_clim:0.2f} \n mean meridonal: {merdianalm:0.2f}     {merdianalm_clim:0.2f} '
+    ax1.text(0.975,0.87,text,  transform=ax1.transAxes,
+                 ha="right", va="bottom", fontsize=9, bbox=dict(boxstyle="round,pad=0.25", facecolor="white", alpha=0.7, edgecolor="black"))
     for axi in axs: 
         axi.hlines([7.75, 4.5], -10, 100, color = 'k', alpha = 0.4, ls = ':')
 

@@ -40,6 +40,7 @@ if __name__ == '__main__':
     parser.add_argument('--drifter', action='store_true', help='Load drifter file instead of dFADs file')
     parser.add_argument('--time', nargs= 2, action= 'store' , metavar= ('START', 'END'), 
                         help= 'Filters data to these times: --time yyyy-mm-dd , yyyy-mm-dd')
+    parser.add_argument('--extra_column', type = str, default=None, help = 'sufix of extra collumn to cacluate correlations for (appears after the _')
     args = parser.parse_args()
 
     if args.drifter: 
@@ -62,17 +63,20 @@ if __name__ == '__main__':
         'stokes' : 'Ustokes', 
         'GLORYs + stokes linear' : 'U_st' 
     }
-
-
-    longlist = func.generate_longlist(ds, extra_columns = ['mapped_u', 'mapped_u_oscar',
-                                                            'mapped_v', 'mapped_v_oscar',
-                                                            'mapped_u_winds', 'mapped_v_winds',
-                                                            'mapped_u_1', 'mapped_v_1',
-                                                            'mapped_u_5', 'mapped_v_5',
-                                                            'mapped_u_30', 'mapped_v_30',
-                                                            'mapped_u_55', 'mapped_v_55',
-                                                            'mapped_u_110', 'mapped_v_110',
-                                                            'mapped_u_stokes', 'mapped_v_stokes'])
+    extra_columns = ['mapped_u', 'mapped_u_oscar',
+                     'mapped_v', 'mapped_v_oscar',
+                     'mapped_u_winds', 'mapped_v_winds',
+                     'mapped_u_1', 'mapped_v_1',
+                     'mapped_u_5', 'mapped_v_5',
+                     'mapped_u_30', 'mapped_v_30',
+                     'mapped_u_55', 'mapped_v_55',
+                     'mapped_u_110', 'mapped_v_110',
+                     'mapped_u_stokes', 'mapped_v_stokes']
+    
+    if args.extra_column is not None: 
+        models[args.extra_column] = 'U_' + args.extra_column
+        extra_columns += [f'mapped_u_{args.extra_column}', f'mapped_v_{args.extra_column}']
+    longlist = func.generate_longlist(ds, extra_columns = extra_columns)
     longlist['Time']   = pd.to_datetime(longlist.Time)
     longlist['U']      = longlist.x_speed       + 1j*longlist.y_speed
     longlist['W']      = longlist.mapped_u_winds + 1j*longlist.mapped_v_winds
@@ -85,7 +89,10 @@ if __name__ == '__main__':
     longlist['Uoscar'] = longlist.mapped_u_oscar + 1j*longlist.mapped_v_oscar
     longlist['Ustokes'] = longlist.mapped_u_stokes + 1j*longlist.mapped_v_stokes
     longlist['U_st'] = longlist.Ustokes + longlist.Uo_30
-
+    longlist = longlist[(longlist.Time > pd.Timestamp('2025-01-01'))& (longlist.Time < pd.Timestamp('2025-12-30'))]
+    if args.extra_column is not None: 
+        longlist[f'U_{args.extra_column}'] = longlist[f'mapped_u_{args.extra_column}'] + 1j*longlist[f'mapped_v_{args.extra_column}']
+    print(longlist.mapped_u_unet.isna().sum())
     if args.time: 
         longlist = funcs.Query_longlist(longlist, Time1= args.time[0], Time2=args.time[1])
         print(f'Filtered Data from {args.time[0], args.time[1]}')
@@ -130,6 +137,10 @@ if __name__ == '__main__':
         R_reg = calc_R_anything(longlist.U, longlist['Ureg_' + suffix])
         print(f'  R (raw): |R|={np.abs(R_raw):.3f}, angle={np.angle(R_raw, deg=True):.1f} deg')
         print(f'  R (reg): |R|={np.abs(R_reg):.3f}, angle={np.angle(R_reg, deg=True):.1f} deg')
+        r2_u = np.corrcoef(np.real(longlist.U), np.real(longlist[uo_col]))[0,1]**2
+        r2_v = np.corrcoef(np.imag(longlist.U), np.imag(longlist[uo_col]))[0,1]**2
+        print(f'r^2_u : {r2_u:.3f}')
+        print(f'r^2_v : {r2_v:.3f}')
 
         Z = Calc_Z(longlist[uo_col], longlist.U)
         anoms = longlist[uo_col] - np.mean(longlist[uo_col])
