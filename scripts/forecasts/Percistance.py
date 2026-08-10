@@ -9,154 +9,75 @@ from functions.parcels.Dataloader_alligner import Dataloader
 import shapely as sp
 
 # Create the persistence model
-def persistence_model(merged_df, start_time, window_hrs,
-                       max_horizon_hrs=None, define_persistence_as='mean', velocity_window=2,
-                         dt_freq=None, target_date = pd.Timestamp):
-    df = merged_df.copy()
+def persistence_model(starttime, forecast_length, lat_i, lon_i, x_speed_prev, y_speed_prev, observed_times, observed_lats, observed_lons):
+    """Generate persistence, for the inital points and the previous speeds. 
+    observed times, lats and lons are all observed times for that dFAD not just within that forecast window"""
+    end_time = starttime +pd.Timedelta(forecast_length, unit= 'days')
+    df = pd.DataFrame({'Time':observed_times, 'lat_true': observed_lats, 'lon_true': observed_lons})
+    df = df[(df.Time >= starttime) & (df.Time <=end_time)]
+    df['leadtime_s'] = (df.Time - starttime).dt.total_seconds()
+    df['leadtime'] = df['leadtime_s']/3600
+    df['delx_km'] = df['leadtime_s']*x_speed_prev/1000
+    df['dely_km'] = df['leadtime_s']*y_speed_prev/1000
+    df['lon_forcast'] = lon_i + df['delx_km']/(np.cos(lon_i)*111)
+    df['lat_forcast'] = lat_i + df['dely_km']/111
+    return df[['Time', 'lat_true', 'lon_true', 'lat_forcast', 'lon_forcast', 'leadtime']]
 
-    df['DateTime'] = pd.to_datetime(df['DateTime'])
-    df=df.sort_values(['DateTime']).reset_index(drop=True)
- 
-    # Set start time as the start time of true trajectory
-    if start_time is None:
-        if len(df)>=velocity_window:
-            start_time=df['DateTime'].iloc[velocity_window-1]
-        
-        else:
-            start_time=df['DateTime'].iloc[0]
-        
-    start_time = pd.to_datetime(start_time)
- 
-    # Base row
-    row_t0 = df.loc[(df['DateTime'] ==start_time)]
-    #print(row_t0)
-    lat_t0 = row_t0["Latitude_true"].values
-    lon_t0 = row_t0["Longitude_true"].values
-     
-    # Persistence base
-    if window_hrs <= 0:
-        base = row_t0[['Latitude_true', 'Longitude_true', 'speed_ms_true']].iloc[0].to_dict()
-    else:
-        t_min = start_time - pd.Timedelta(hours=window_hrs)
-        past = df[(df['DateTime'] > t_min) & (df['DateTime'] <= start_time)]
-        if past.empty:
-            past = row_t0
-        if define_persistence_as == 'last':
-            base_row = past.sort_values('DateTime').iloc[-1]
-        elif define_persistence_as == 'median':
-            base_row = past.median()
-        else:
-            base_row = past.mean()
-        base = {
-            'Latitude_true': base_row['Latitude_true'],
-            'Longitude_true': base_row['Longitude_true'],
-            'speed_ms_true': base_row['speed_ms_true']
-        }
-    
-    # Velocity
-    past_window = df[df['DateTime'] <= start_time].sort_values('DateTime').tail(velocity_window)
-    if len(past_window) >= 2:
-        dt_seconds = (past_window['DateTime'].iloc[-1] - past_window['DateTime'].iloc[0]).total_seconds()
-        if dt_seconds>0:
-            v_latitude = (past_window['Latitude_true'].iloc[-1] - past_window['Latitude_true'].iloc[0]) / dt_seconds
-            v_longitude = (past_window['Longitude_true'].iloc[-1] - past_window['Longitude_true'].iloc[0]) / dt_seconds
-        else:
-            v_latitude = 0
-            v_longitude = 0
-    else:
-        v_latitude = 0
-        v_longitude = 0
-    
-    if dt_freq is None:
-        dt=df['DateTime'].diff().median()
-        if pd.isna(dt):
-            dt=pd.Timedelta(hours=1)
-        freq=pd.Timedelta(dt).to_pytimedelta()
- 
-        end_time=start_time+pd.Timedelta(hours=max_horizon_hrs)
-        future_times=pd.date_range(start=start_time, end=end_time, freq=dt)
-    else:
-        end_time=start_time+pd.Timedelta(hours=max_horizon_hrs)
-        future_times=pd.date_range(start=start_time, end=end_time, freq=dt_freq)
-
-    end_time=target_date+pd.Timedelta(hours=max_horizon_hrs)
-    ### Setting to Future points 
-    future_points = df[(df['DateTime'] <= end_time) & (df['DateTime'] >= start_time)]
-    future_times = future_points["DateTime"].to_list()
-    future_lats = future_points["Latitude_true"].to_list()
-    future_lons = future_points["Longitude_true"].to_list()
-    future=pd.DataFrame({'DateTime': future_times})
-    dt_future=(future['DateTime']-start_time).dt.total_seconds()
-
-    # Extrapolate
-    future['Latitude_persistence'] = lat_t0 + v_latitude * dt_future
-    future['Longitude_persistence'] = lon_t0 + v_longitude * dt_future
-    future['speed_ms_persistence'] = base['speed_ms_true']
-    future['lead_time_hours']=dt_future/3600.0
-    future['Longitude_true'] = future_lons
-    future['Latitude_true'] = future_lats
-    return future, pd.to_datetime(start_time)
-## Snippit of true Trajectory
-def Forcast_snippit(ds: gpd.GeoDataFrame, dates, startdate, length)-> gpd.GeoDataFrame: 
-    """Grad only the snipbit of dFAD trajectory that lines up with forcast window"""
-    ds_s = ds.copy()
-    forecast_end = startdate + length
-    for i in range(len(ds)): ## Try and grab at the exact start times from dates they should be the same
-        timelist = (ds_s.at[i,"TimeStamp"])
-        timelist = pd.to_datetime(timelist)
-        mask = (timelist >=startdate) & (timelist <= forecast_end)
-        timelist = timelist[mask]
-        coords = np.asarray(ds.at[i,"geometry"].coords)
-        filtered_coords = coords[mask]
-        ds_s.at[i,"TimeStamp"] = timelist
-        if len(filtered_coords) > 1:
-            ds_s.at[i,"geometry"] = sp.geometry.LineString(filtered_coords)
-        else: 
-            ds_s.at[i,"geometry"] = None
-    return ds_s
-
-
-
-
-def generate_peristence_forecasts(dfADs, startdate:pd.Timestamp, enddate:pd.Timestamp):
-    loader = Dataloader(ds)
-    print('finding dFADs')
+def generate_peristence_forecasts(dfADs, startdate:pd.Timestamp, enddate:pd.Timestamp, forecast_length = 7,monthindex = 0):
+    loader = Dataloader(dfADs)
     loader.Firstposstions_multidays(startdate=startdate, enddate=enddate, window_length= pd.Timedelta(1, unit='day'))
     all_dFADs = loader.dFADs.reset_index(drop=True)
     all_dFADs["TimeStamp"] = pd.to_datetime(all_dFADs["TimeStamp"])
     all_dFADs["_date"] = all_dFADs["TimeStamp"].dt.normalize()
-
     dssave_list = []
-    print(f"Total dFADs: {len(all_dFADs)}")
+    print(f"Total dFADs: {len(all_dFADs)} subprocess: {monthindex}")
 
     for i in range(len(all_dFADs)):
         BuoyID = all_dFADs.at[i, "BuoyName"]
-        target_time = all_dFADs.at[i, "TimeStamp"]
-        target_date = all_dFADs.at[i, "_date"]
-        dFAD = ds.query(f"BuoyName == @BuoyID").reset_index(drop=True)
-        speed = dFAD.xy_speed.values[0]
-        times = dFAD.TimeStamp.values[0]
-        lat, lon = fad.list_of_latlon(dFAD, False)
-        onedFAD = pd.DataFrame({"DateTime": times, "Latitude_true": lat, "Longitude_true": lon, "speed_ms_true": speed})
+        starttime = all_dFADs.at[i, "TimeStamp"]
+        dFAD = dfADs.query(f"BuoyName == @BuoyID").reset_index(drop=True)
+        l = fad.generate_longlist(dFAD)
+        
+        forecast_df = persistence_model(starttime=starttime,forecast_length=forecast_length, lat_i=all_dFADs.lat[i],lon_i= all_dFADs.lon[i],
+                                        x_speed_prev= all_dFADs.x_speed_prev[i], y_speed_prev=all_dFADs.y_speed_prev[i],
+                                        observed_times = l.Time, observed_lats= l.lats, observed_lons= l.lons
+                                         )
+        forecast_df["BuoyID"] = [BuoyID]*len(forecast_df)
 
-        future, time = persistence_model(onedFAD, target_time, 10, 8*24, velocity_window=2, dt_freq=pd.Timedelta(hours=4), target_date=target_date)
-        future["BuoyID"] = [BuoyID]*len(future)
-
-        dssave_list.append(future)
+        dssave_list.append(forecast_df)
         if i%1000 == 0:
-            print(f" {i}/{len(all_dFADs)}")
+            print(f" {i}/{len(all_dFADs)}, subprocess: {monthindex}")
     dssave = pd.concat(dssave_list, ignore_index=True)
-    dssave = dssave.drop(columns=['speed_ms_persistence'])
-    dssave = dssave.rename(columns={"Latitude_true": "lat_true", "Longitude_true": "lon_true",
-                                    "Latitude_persistence": "lat_forcast",
-                                    "Longitude_persistence": "lon_forcast",
-                                    "lead_time_hours": "leadtime", "DateTime": "Time"})
-    dssave.to_csv(settings.FORECAST_DIR / 'persistence.csv')
-
+    output = settings.CORE_DIR / 'scripts' / 'forecasts'/ 'output' / f'Forecast{[monthindex]}.csv'
+    dssave.to_csv(output)
+    print(f'Saved Persistence Forecasts to {output}')
 if __name__ == '__main__':
+    import argparse
+    import multiprocessing as mp
+    from combine_outputs import combine_outputs_csv
+
+    parser = argparse.ArgumentParser(description= 'Generates persistence forecast for parquet file')
+    parser.add_argument('--startdate', type=str, default='2022-01-01')
+    parser.add_argument('--enddate', type=str, default='2026-01-01')
+    parser.add_argument('--ncores', type = int, default= 1)
+    args = parser.parse_args()
+
     ds = gpd.read_parquet(settings.dFAD_DATA)
 
-    startdate = pd.Timestamp("2022-01-01")
-    enddate = pd.Timestamp("2025-07-01")
-    generate_peristence_forecasts(ds, pd.Timestamp('2022-01-01'), pd.Timestamp('2025-12-31'))
+    totalstartdate = pd.Timestamp(args.startdate)
+    totalenddate = pd.Timestamp(args.enddate)
+    n_cores = args.ncores
+
+    daterange = pd.date_range(totalstartdate, totalenddate, freq="D")
+    chunks = [c for c in np.array_split(daterange, n_cores*3) if len(c) > 0]
+
+    inputs = [
+        (ds, chunk[0], chunk[-1], 7, idx)
+        for idx, chunk in enumerate(chunks)
+    ]
+
+    with mp.Pool(processes=n_cores) as pool:
+        pool.starmap(generate_peristence_forecasts, inputs)
+
+    combine_outputs_csv(filename='Persistence')
 

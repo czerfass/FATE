@@ -63,7 +63,7 @@ if __name__ == '__main__':
 
 
     ## combines ouputs into one csv
-    combine_outputs_csv(config)    
+    combine_outputs_csv(config = config)    
 
 
 

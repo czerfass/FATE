@@ -7,11 +7,11 @@ import tomllib
 import functions.settings as settings 
 from functions.parcels.forecast_model_dynamic import log
 
-def combine_outputs_csv(config):
-    config = config 
-
-    FileName = config['output_name'] +'.csv'
-
+def combine_outputs_csv(config= None, filename= None):
+    if config is not None:
+        FileName = config['output_name'] +'.csv'
+    else:
+        FileName = filename +'.csv'
     output_csv   = settings.FORECAST_DIR / FileName
     # --- SETTINGS ---
     input_folder = settings.CORE_DIR / 'scripts/forecasts/output'      # folder containing csv files
@@ -48,5 +48,5 @@ if __name__ == '__main__':
     with open(configfile, 'rb') as f:
         config = tomllib.load(f)
     
-    combine_outputs_csv(config)
+    combine_outputs_csv(config = config)
     
