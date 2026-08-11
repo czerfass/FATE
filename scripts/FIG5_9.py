@@ -44,26 +44,20 @@ def FIG5():
         'No Forecast':     ['No_forecast', 'forestgreen'],
         'Climatology':      ['climatological2024', 'dodgerblue'],
         'Persistence':      ['persistence', 'blueviolet'],
-        # 'All Methods':      ['Final/' + 'Initial_angle_v1_2026', 'k'],
         'GLORYs':             ['CMEMS_2026', 'orange'],
         'GLORYs+bias' :       ['cmems_bias_meanremoved_2026', 'red'],
         'GLORYs+bias+Persistence' : ['cmems_bias_pers_meanremoved_2026', 'black'],
-        # 'GLORYs+bias+wind' :       ['cmems_bias_wind_meanremoved_2026', 'green'],
-        # 'GLORYs+wind_meanstillon':        ['Final/' + 'cmems_wind_2026', 'olive'], 
-        #'GLORYs+wind+pers':   ['Final/'+'CMEMS_wind_pers_2026', 'green'], 
-        # 'OSCAR':            ['Final/'+'OSCAR_2026', 'blue'],
-        # 'OSCAR+Wind':       ['OSCAR_2022_2025_wind', 'mediumpurple'],
-        #'OSCAR+Wind+Pers':  ['Final/'+'OSCAR_wind_pers_2026', 'indigo'],
-        #'Initial_speed_dif':    ['Initial_angle_No_pers_2026', 'k']
     }
 
     # Access all colors
     colors = [v[1] for v in data.values()]
 
     dslist  = []
+    filenames = []
     for key, item in data.items(): 
         ds = pd.read_csv( settings.FORECAST_DIR / (item[0]+'.csv'))
         dslist.append(ds)
+        filenames.append(item[0])
 
     ## fix persistance 
     # if 'Persistence' in data.keys():
@@ -78,9 +72,10 @@ def FIG5():
     #                         "lead_time_hours": "leadtime" , "DateTime": "Time"})
     #     dslist[pers_idx] = persistance
 
-    bins = np.linspace(0,8*24,2*24+1)
+    bins = np.arange(0,7*24+1,4)
+    bins[0] = 0.1
     skill_score = True ## False: does not interpolate 
-    recalc_skill_score = False #(True: takes a 5-10 minutes to run)
+    recalc_skill_score = False  #(True: takes a 5-10 minutes to run)
     #Outputs to be plotted
     ltes = []
     stds = []
@@ -90,6 +85,7 @@ def FIG5():
 
     for i, dsi in enumerate(dslist):
         dsi = opf.add_starttime(dsi)
+        dsi.loc[dsi["leadtime"] == 0, ["lat_forcast", "lon_forcast"]] = np.nan
         dsi['error_km'] = opf.haversine_df(dsi, "lat_true", "lon_true", "lat_forcast", "lon_forcast")
         dsi["lead_bins"] = pd.cut(dsi["leadtime"], bins, right= True)
         dslist_notinterp.append(dsi) 
@@ -107,10 +103,19 @@ def FIG5():
         stds_low.append(stdi_low)
 
         if recalc_skill_score: 
-            ##Interpolates Data onto regular intervals
+            ##Interpolates Data onto regular intervals, caching to disk so it's only computed once
+            interp_dir = settings.FORECAST_DIR / 'skill_score_interpolated'
+            # interp_dir.mkdir(parents=True, exist_ok=True)
+            interp_path = interp_dir / f'{filenames[i]}_interp.csv'
+            if interp_path.exists():
+                print(f'loading cached interpolated skill score {i}')
+                dsi = pd.read_csv(interp_path)
+            else:
+                print(f'Interpolating dataset {i}')
+                dsi = opf.add_starttime(dsi)
+                dsi = dsi.groupby(['BuoyID','starttime'], observed= False).apply(opf.interpolate_data, include_groups = False).reset_index(level=['BuoyID', 'starttime']).reset_index(drop=True)
+                dsi.to_csv(interp_path, index=False)
             print(f'calcuating skill score {i}')
-            dsi = opf.add_starttime(dsi)
-            dsi = dsi.groupby(['BuoyID','starttime'], observed= False).apply(opf.interpolate_data, include_groups = False).reset_index(level=['BuoyID', 'starttime']).reset_index(drop=True)
             dsi = dsi.groupby(['BuoyID','starttime'], observed= False).apply(opf.dtrue, include_groups = False).reset_index(level=['BuoyID', 'starttime']).reset_index(drop=True)
             dsi['dlat_true_km'] = dsi['dlat_true']*110
             dsi['dlon_true_km'] =dsi['dlon_true']*110
@@ -119,32 +124,36 @@ def FIG5():
             dsi['error_km'] = opf.haversine_df(dsi, "lat_true", "lon_true", "lat_forcast", "lon_forcast")
             dsi["lead_bins"] = pd.cut(dsi["leadtime"], bins, right= True)
 
+            n_tol = 1.0  
+            dsi = dsi.sort_values(['BuoyID', 'starttime', 'leadtime']).reset_index(drop=True)
             g = dsi.groupby(['BuoyID', 'starttime'], observed=False)
-            # cumsumdistance: d is row-wise, dcum is cumsum of d per group
-            dsi['d']    = (dsi['dlat_true_km']**2 + dsi['dlon_true_km']**2)**(1/2)
-            dsi['dcum'] = g['d'].transform('cumsum')
-            # cumsumerror: cumsum of error_km per group
-            dsi['error_cum'] = g['error_km'].transform('cumsum')
-            # skillscore
-            dsi['skillscore'] = 1- (dsi['error_km'] / dsi['dcum'])
-            dsi['skillscore'] = dsi['skillscore'].clip(lower = 0)
 
-            ss = dsi.groupby("lead_bins", observed=False)['skillscore'].mean().to_numpy()
-            pad = np.array([0])
-            ss  = np.concat([pad, ss])
+            # dl_i -> l_o,i -> sum(l_o,i)
+            dsi['d']       = np.hypot(dsi['dlat_true_km'], dsi['dlon_true_km'])  # dl_i
+            dsi['dcum']    = g['d'].transform('cumsum')        # l_o,i
+            dsi['l_o_sum'] = g['dcum'].transform('cumsum')     # denominator
+
+            # d_i -> sum(d_i)
+            dsi['error_cum'] = g['error_km'].transform('cumsum')   # numerator
+
+            # s(N), evaluated at every N
+            dsi['s'] = np.where(dsi['l_o_sum'] > 0,
+                                dsi['error_cum'] / dsi['l_o_sum'],
+                                np.nan)
+            dsi['skillscore'] = (1 - dsi['s'] / n_tol).clip(lower=0)
+
+            ss = dsi.groupby("leadtime", observed=False)['skillscore'].mean()
+            ss = ss.reindex(bins).to_numpy()  # align to full bins so all datasets stack to the same shape
             sss.append(ss)
             dslist[i] = dsi
-            # saving so doesnt have to recalulate
-    if recalc_skill_score: 
+        # saving so doesnt have to recalulate
+    
+    if recalc_skill_score:
         sss_df = pd.DataFrame(np.stack(sss).T, index=bins, columns=list(data.keys()))
-
         sss_df.index.name = 'leadtime_hrs'
+        sss_df.to_csv(settings.DATA_DIR / 'skill_scores.csv')
+        print(f'saved skill scores to {settings.DATA_DIR / 'skill_scores.csv'}')
 
-
-        sss_df.to_csv(settings.DATA_DIR / 'skill_scores.csv')   
-        print(f"Saved skill scores to {settings.DATA_DIR / 'skill_scores.csv'}")
-
-    ## Load saved skill scores (avoids re-running the 5-10 min interpolation)
     sss_df = pd.read_csv(settings.DATA_DIR / 'skill_scores.csv', index_col='leadtime_hrs')
     sss = [sss_df[col].to_numpy() for col in sss_df.columns]
 
@@ -152,7 +161,7 @@ def FIG5():
     fig = plt.figure(figsize=(10,10), dpi = 400)
     gs = gridspec.GridSpec(3, 2, width_ratios=[3,3], height_ratios= [5,5,3])
     labels = list(data.keys())
-    bins = np.linspace(0,8*24,2*24+1)
+    #bins = np.linspace(0,8*24,2*24+1)
     if skill_score == True: 
         ax0 = fig.add_subplot(gs[:2,0])
         ax1 = fig.add_subplot(gs[:2,1])
@@ -872,12 +881,233 @@ def FIG10():
     fig.savefig(output_name, format=FILE_FORMAT)
     print(f'Figure10: saved to: {output_name}')
 
+def FIG9TEST():
+    import matplotlib.colors as colors
+     #_________________________________
+    # cmems = xr.open_dataset(r'Data\cmems_monthly.nc')
+    cmems = xr.open_dataset(settings.DATA_DIR / 'cmems_monthly.nc')
+    dFADs = gpd.read_parquet(settings.dFAD_DATA)
+    longlist = funcs.generate_longlist(dFADs)
+    Forecast_data = settings.FORECAST_DIR / 'cmems_bias_pers_meanremoved_2026.csv'
+    fc = pd.read_csv(Forecast_data)
+    fc = opf.Prime_forecast_dataframe(fc)
+    merged = opf.merged_dataframe_add_all_columns(fc, dFADs)
+    qdata = xr.load_dataset(settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026_vars.nc')
 
+    from matplotlib.gridspec import GridSpec
+    # loading data
+    merged["startday"] = merged.groupby(['BuoyID', 'starttime'], observed= False)['starttime'].transform('first')
+    merged['startday'] = merged['startday'].dt.date
+    #merged = opf.calc_intial_dFAD_var(merged, longlist)
+    bins = np.linspace(0,8*24,2*24+1)
+    merged["lead_bins"] = pd.cut(merged["leadtime"], bins)
+    binlist = merged["lead_bins"].unique()
+    a  =binlist[18] ## was using binlist[7] which is 24 hours but stated it was 72 hours
+    fclt =  merged.groupby('lead_bins', observed= False).get_group(a).copy() 
+    fclt_daily = fclt.groupby('startday', observed= False)['error_km'].median()
+    fclt_daily = fclt_daily.to_frame(name ='error_km').reset_index()
+    fclt_daily['error30day'] = fclt_daily['error_km'].rolling(30,1,center = True).median()
+    ##calcuating expected error at 72 hours 
+    def reconstruct_errors(fclt,qdata, leadtime_label = '72', qlabel = '2'):
+        fclt[f'error_km_{leadtime_label}_{qlabel}']= (qdata.Intercept.values 
+                                                     + qdata.initial_speed_dif_mag.values*fclt['initial_speed_dif_mag'] 
+                                                     + qdata.initial_lat.values*fclt['initial_lat'] 
+                                                     + qdata.var_rolling.values*fclt['var_rolling'])
+        return fclt
+    qdata72 = qdata.sel(leadtime = 70, q= 0.7, method = 'nearest')
+    fclt = reconstruct_errors(fclt, qdata72, leadtime_label='72', qlabel ='75')
+    qdata72 = qdata.sel(leadtime = 70, q= 0.5, method = 'nearest')
+    fclt = reconstruct_errors(fclt, qdata72, leadtime_label='72', qlabel ='50')
+    qdata72 = qdata.sel(leadtime = 70, q= 0.25, method = 'nearest')
+    fclt = reconstruct_errors(fclt, qdata72, leadtime_label='72', qlabel ='25')
+    
+    
+    # Compute daily expected values for all quantiles
+    fclt_daily_expect_75 = fclt.groupby('startday', observed= False)['error_km_72_75'].mean()
+    fclt_daily_expect_75 = fclt_daily_expect_75.to_frame(name = 'error_km_72_75').reset_index()
+    fclt_daily_expect_75['error_km_72_75_30day'] = fclt_daily_expect_75['error_km_72_75'].rolling(30,1,center = True).mean()
+    
+    fclt_daily_expect_50 = fclt.groupby('startday', observed= False)['error_km_72_50'].mean()
+    fclt_daily_expect_50 = fclt_daily_expect_50.to_frame(name = 'error_km_72_50').reset_index()
+    fclt_daily_expect_50['error_km_72_50_30day'] = fclt_daily_expect_50['error_km_72_50'].rolling(30,1,center = True).mean()
+    
+    fclt_daily_expect_25 = fclt.groupby('startday', observed= False)['error_km_72_25'].mean()
+    fclt_daily_expect_25 = fclt_daily_expect_25.to_frame(name = 'error_km_72_25').reset_index()
+    fclt_daily_expect_25['error_km_72_25_30day'] = fclt_daily_expect_25['error_km_72_25'].rolling(30,1,center = True).mean()
+    
+    # Merge all quantile expectations
+    fclt_daily_expect = fclt_daily_expect_50.copy()
+    fclt_daily_expect['error_km_72_75_30day'] = fclt_daily_expect_75['error_km_72_75_30day']
+    fclt_daily_expect['error_km_72_25_30day'] = fclt_daily_expect_25['error_km_72_25_30day']
+
+    fclt_daily['starttime'] = pd.to_datetime(fclt_daily.startday)
+    fclt_daily['month'] = fclt_daily.starttime.dt.month
+    fclt_daily['day'] = fclt_daily.starttime.dt.day
+
+    #Calc Poofiles
+    longlist['year'] = longlist.Time.dt.year
+    longlist['month'] = longlist.Time.dt.month
+    month_bins = np.array([1,4,7,10,13])
+    longlist['season'] = pd.cut(longlist['month'], month_bins, right = False) # makes it [a,b) months 1-3, 4-6,7-9, 10-12
+    lat_bins = np.arange(4.5,7.76, 0.25)
+    longlist['lat_bin'] = pd.cut(longlist.lats, lat_bins, right = False)
+
+    def dFAD_var_hovmullet(l, bin_width = 0.25):
+        l =l[l.year >= 2022].copy()
+        bins = np.arange(4.5, 8.01, bin_width)
+        lat_list = bins[:-1] + np.diff(bins)/2
+        l['lat_bin'] = pd.cut(l.lats, bins, right = False)
+        years = l.year.sort_values().unique()
+        years = years[~np.isnan(years)]
+        #months = l.month.sort_values().unique()
+        # months = months[~np.isnan(months)]
+        months = l.season.sort_values().unique()
+        months = months.dropna()
+        lat_bins = l.lat_bin.sort_values().unique().dropna()
+        nlat_bins = len(lat_bins)
+        months_list = []
+        lat_lists =[]
+        # size grid by actual number of year/month combinations, not a hardcoded 4*12
+        grid = np.full((nlat_bins, len(years)*len(months)), np.nan)
+        month_idx = 0 ## index for month 
+        for y in years:
+            l_y = l[l.year == y]
+            for m in months: 
+                l_m = l_y[l_y.season == m]
+                # l_m = l_y[l_y.month == m]
+                lat_bin_idx = 0
+                for lb in lat_bins:
+                    l_b = l_m[l_m.lat_bin == lb]
+                    if len(l_b) > 20: 
+                        grid[lat_bin_idx,month_idx] =  l_b.x_speed.var()
+                    lat_bin_idx += 1
+                months_list.append(pd.Timestamp(f'{y}-{m.mid:.0f}'))
+                month_idx+= 1
+        months_list = np.array(months_list) + pd.Timedelta(15, unit='day')
+        return grid, months_list, lat_list
+    
+    dFAD_grid, month_list, lat_list = dFAD_var_hovmullet(longlist, bin_width=0.5)
+
+    ##calc Cross over point of SEC/NECC (ZERO crossing)
+    uo_profile = cmems.sel(depth=15.81007, method='nearest').mean(dim='longitude').uo
+
+    ## calc dFAD profiles, 
+    
+    def calc_lat_profile(longlist, lat_bins = np.arange(4.5,8.01, 0.50)):
+        longlist = longlist.copy()
+        lat_centers = lat_bins[:-1] + np.diff(lat_bins)/2 
+        longlist['lat_bin'] = pd.cut(longlist.lats, lat_bins, right = False)
+        longlist.sort_values('lat_bin')
+        profile = longlist.groupby('lat_bin', observed=False)['x_speed'].mean()
+        return lat_centers, profile.values
+    
+    longlist = longlist.sort_values(['year', 'month'])
+    monthly_groups =  longlist.groupby(['year', 'month'], observed = False)
+    profiles = np.zeros((len(lat_bins) -1, monthly_groups.ngroups))
+    groups = list(monthly_groups.groups)
+    time_list = []
+    for i in range(len(groups)): 
+        month = monthly_groups.get_group(groups[i])
+        lat_centers, profile = calc_lat_profile(month, lat_bins)
+        profiles[:,i] = profile
+        time_list.append(pd.Timestamp(f'{month.year.iloc[0]} - {month.month.iloc[0]}'))
+    time_list = np.array(time_list) + pd.Timedelta(15, 'Days')
+    dFADs_maxs = np.nanargmax(profiles, axis= 0 )
+
+    def calc_var(group):
+        return group.x_speed.var() + group.y_speed.var()
+    longlist['day'] = longlist.Time.dt.date
+    varts = longlist.groupby('day', observed = False).apply(calc_var, include_groups=False).reset_index(name = 'var')
+    varts = varts.rename(columns = {'day': 'startday'})
+    varts['var30day'] = varts['var'].rolling(30,10, center = True).mean()
+    varts['var90day'] = varts['var'].rolling(90,10, center = True).mean()
+
+
+    fig= plt.figure(figsize=(10,10), dpi=500)
+    gs = GridSpec(7, 1, height_ratios=[0.75, 1, 1, 0.05, 1, 1, 0.05])
+    ax0 = fig.add_subplot(gs[0,:])
+    ax1 = fig.add_subplot(gs[1,:])
+    ax2 = fig.add_subplot(gs[2,:])
+    cax2 = fig.add_subplot(gs[3,:])
+    ax4 = fig.add_subplot(gs[4,:])
+    ax5 = fig.add_subplot(gs[5,:])
+    cax3 = fig.add_subplot(gs[6,:])
+
+    ax0b = ax0.twinx()
+    ax0.plot(varts.startday, varts.var30day , label = r'30 Day mean dFAD $\sigma^2$')
+    ax0b.plot(fclt_daily.startday, fclt_daily.error30day, color = 'k', label = '30 day mean Forecast error')
+    
+    # Plot predicted error envelope with quantiles
+    startday = fclt_daily_expect.startday
+    ax0b.fill_between(startday, 
+                      fclt_daily_expect['error_km_72_25_30day'], 
+                      fclt_daily_expect['error_km_72_75_30day'],
+                      alpha=0.1, color='g', label='25th-75th percentile (predicted)')
+    ax0b.plot(startday, fclt_daily_expect['error_km_72_50_30day'], 
+              color='g', linewidth=2, label='Median (50th percentile, predicted)')
+    ax0.set(ylabel = r'$\sigma ^2$',xlim = [pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01')])
+    #ax0.tick_params(labelrotation = 45)
+    for d in pd.to_datetime(['2022-01-01', '2023-01-01', '2024-01-01', '2025-01-01']):
+        ax0.axvline(d, color='k', lw=0.8)
+    ax0b.set_ylabel('72hr Forecast error (km)')
+    ax1.hlines([4.5, 7.75] ,pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'),color = 'k', alpha = 0.4, ls = ':')
+    ax1.text(pd.Timestamp('2024-06-01'), 7.76 , 'Geofenced Boundary', ha = 'center', fontsize = 10, alpha = 0.6) 
+    ax0.legend(loc='lower left')
+    ax0b.legend(loc='lower right')
+    #x0.set_xticks(['2024'], )
+
+    vmax = float(np.nanpercentile(np.abs(uo_profile.values), 98))
+    pcm = ax1.pcolormesh(uo_profile.time.values +pd.Timedelta(15, 'Days'), uo_profile.latitude.values,
+                          uo_profile.values.T,
+                          cmap='RdBu_r', vmin=-vmax, vmax=vmax, shading='auto')
+    #Plots contour at zero speed
+    # ax22.contour(uo_profile.time.values, uo_profile.latitude.values, 
+    #          uo_profile.values.T, levels=[0], colors='black', linewidths=1.5, alpah = 0.8 )
+    #plots Max speeds 
+    ax1.scatter(uo_profile.time.values +pd.Timedelta(15, 'Days') , uo_profile.idxmax(dim = 'latitude').values, s = 20, c = 'k')
+    ax2.pcolormesh(time_list, lat_centers, profiles, 
+                   cmap='RdBu_r', vmin=-vmax, vmax=vmax, shading='auto')
+    ax2.scatter(time_list, lat_centers[dFADs_maxs], s = 20, c= 'k')
+    ax2.set_xlim(pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'))
+    ax2.set_ylim(3,9)
+    ax2.set_title('dFAD Mean Zonal Velocity')
+    ax2.set_ylabel('Latitude')
+    ax2.hlines([4.5, 7.75] ,pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'),color = 'k', alpha = 0.4, ls = ':')
+    ax2.text(pd.Timestamp('2024-06-01'), 7.76 , 'Geofenced Boundary', ha = 'center', fontsize = 10, alpha = 0.6) 
+    fig.colorbar(pcm, cax=cax2, label='uo (m/s)', orientation='horizontal')
+    ax1.set_ylabel('Latitude')
+    ax1.set_xlim(pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'))
+    ax1.set_ylim(3,9)
+    ax1.set_title('GLORYs Mean Zonal Velocity')
+    
+    for d in pd.to_datetime(['2022-01-01', '2023-01-01', '2024-01-01', '2025-01-01']):
+        ax1.axvline(d, color='k', lw=0.8)
+        ax2.axvline(d, color ='k' , lw = 0.8)
+
+    norm = colors.TwoSlopeNorm(vcenter=np.nanmean(dFAD_grid), vmin=0, vmax=0.12)
+    dcm = ax4.pcolormesh(month_list, lat_list, dFAD_grid, 
+                 cmap='RdBu_r', shading='auto', norm=norm)
+    fig.colorbar(dcm, cax= cax3, label ='zonal Var m^2/s^2',  orientation='horizontal')
+    # Adjust the GridSpec to remove horizontal spacing between lower plots
+
+    # shared x-label for the top-row profile panels
+    ax0.set_title(r'Yearly Variations in Currents and Errors')
+
+    fig.tight_layout()
+    ax0, ax1, ax2 = label_subplots([ax0, ax1, ax2])
+    output_name = plot_outputpath / f'FIG9TEST.{FILE_FORMAT}'
+    fig.savefig(output_name, format=FILE_FORMAT, bbox_inches='tight')
+    print(f'Figure8 saved to: {output_name}')
+
+    # calc corrilaton between Variance rolling mean and dFAD forecast errors
+    fclt_varts = fclt_daily.merge(varts, how = 'left', on = 'startday')
+    print('corrilation between 30 day forecast errors and 30 day variance:')
+    print(fclt_varts['error30day'].corr(fclt_varts['var30day'].shift(3)))
 
 if __name__ =='__main__': 
     import argparse
 
-    all_targets = [ 'table1', 'FIG5', 'FIG6', 'FIG7', 'FIG8', 'FIG9', 'FIG10']
+    all_targets = [ 'table1', 'FIG5', 'FIG6', 'FIG7', 'FIG8', 'FIG9', 'FIG10', 'FIG9TEST']
     func_map = {
         'table1': table1,
         'FIG5':   FIG5,
@@ -886,6 +1116,7 @@ if __name__ =='__main__':
         'FIG8':   FIG8,
         'FIG9' : FIG9,
         'FIG10' : FIG10, 
+        'FIG9TEST': FIG9TEST
     }
 
     parser = argparse.ArgumentParser(description='Generate figures and tables for the dFAD forecasting paper.')
