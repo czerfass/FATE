@@ -19,7 +19,7 @@ def persistence_model(starttime, forecast_length, lat_i, lon_i, x_speed_prev, y_
     df['leadtime'] = df['leadtime_s']/3600
     df['delx_km'] = df['leadtime_s']*x_speed_prev/1000
     df['dely_km'] = df['leadtime_s']*y_speed_prev/1000
-    df['lon_forcast'] = lon_i + df['delx_km']/(np.cos(lon_i)*111)
+    df['lon_forcast'] = lon_i + df['delx_km']/(np.cos(np.radians(lat_i))*111)
     df['lat_forcast'] = lat_i + df['dely_km']/111
     return df[['Time', 'lat_true', 'lon_true', 'lat_forcast', 'lon_forcast', 'leadtime']]
 
