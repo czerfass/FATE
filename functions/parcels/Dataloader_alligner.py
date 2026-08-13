@@ -327,7 +327,7 @@ def compute_bias_corrections(configfile: str) -> None:
     print(f"  Ust_clim_mean   = [{Ust_mean.real:.6f}, {Ust_mean.imag:.6f}]")
 
 def check_dims_and_variables(ds:xr.Dataset, required_dims = ['time', 'latitude', 'longitude'], 
-                             required_variables = ['uo','vo'], depth = False, stokes = False):
+                             required_variables = ['uo','vo'], depth = False, stokes = False, return_empty = False):
     required_dims = set(required_dims)
     required_variables = set(required_variables)
     if depth:
@@ -337,26 +337,52 @@ def check_dims_and_variables(ds:xr.Dataset, required_dims = ['time', 'latitude',
 
     missing_dims = required_dims - set(ds.dims)
     if missing_dims:
-        raise ValueError(f"Dataset is missing required dimensions: {missing_dims}. "
-                         f"Found dimensions: {set(ds.dims)}")
+        if return_empty:
+            return None
+        else:
+            raise ValueError(f"Dataset is missing required dimensions: {missing_dims}. "
+                             f"Found dimensions: {set(ds.dims)}")
     
     missing_variables = required_variables - set(ds.data_vars)
     if missing_variables:
-        raise ValueError(f"Dataset is missing required variable {missing_variables}")
+        if return_empty:
+            return None
+        else:
+            raise ValueError(f"Dataset is missing required variable {missing_variables}")
+    return ds
 
-def load_file_if_exists(choices : dict, file_name):
+def load_file_if_exists(choices : dict, file_name, return_empty = False):
+    """
+    Tries to load file from settings.DATA_DIR. 
+    Choices is dict maping filename to file_path
+    return_empt controls if this raise error or returns None if file is not found
+    """
     import functions.settings as settings
+    ## Getting filepath 
     if file_name in choices:
-        ds = xr.open_dataset(choices[file_name])
+        file_path = settings.DATA_DIR / choices[file_name]
+
     else:
         file_path = settings.DATA_DIR / file_name
-        if not file_path.is_file():
+
+    ## check if file is real and can be opened
+    if (not file_path.is_file()): 
+        if return_empty:
+            print(f'File not found: {file_path}')
+            return None
+        else: 
             raise FileNotFoundError(f"File doesn't exist at: {file_path}")
-        try:
-            ds = xr.open_dataset(file_path)
-        except Exception as e:
-            raise IOError(f"Couldn't load currents dataset at {file_path}") from e
+
+    try:
+        ds = xr.open_dataset(file_path)
+    except Exception as e:
+        if return_empty:
+            print(f"File found but couldn't load {file_path}")
+            return None
+        raise IOError(f"Couldn't load currents dataset at {file_path}") from e
+
     return ds
+
 def load_currents(currents_file_name: str, startdate: pd.Timestamp, enddate: pd.Timestamp, depth: float | int | None = None):
     """Selects currents file from list of ['cmems', 'OSCAR', 'climatology', filepath']
     Checks dims and selects depth if needed
