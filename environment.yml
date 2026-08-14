@@ -1,0 +1,27 @@
+name: parcels
+
+channels:
+  - conda-forge
+
+dependencies:
+  - python
+  - cartopy
+  - cdsapi
+  - copernicusmarine
+  - geopandas
+  - manim
+  - matplotlib
+  - numpy
+  - pandas
+  - parcels
+  - scipy
+  - shapely
+  - statsmodels
+  - tomli
+  - xarray
+  - zarr
+  - pip
+  - pip:
+      - dataframe_image
+      - tomli_w
+      - -e .
