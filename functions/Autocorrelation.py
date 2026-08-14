@@ -31,7 +31,16 @@ class Trajectory:
     @property
     def dt(self):
         return self.t[1]-self.t[0]
-
+    
+    @property 
+    def U_prime(self): 
+        return self.U - self.Umean
+    @property
+    def MKE(self):
+        return 1/2 * (self.Umean.real**2 + self.Umean.imag**2)
+    @property 
+    def EKE(self): 
+        return 1/2 * np.mean(self.U_prime.real**2 + self.U_prime.imag**2)
     def normalize_t(self, dt:int,
                      extra_times : list[np.datetime64] | None = None):
         """interpolates trajectory onto even dt. 
@@ -138,6 +147,47 @@ class Trajectory:
                     BuoyName = self.BuoyName,)) 
 
         return segments[0], segments[1]
+
+class Trajectories:
+    def __init__(self, trajs: list[Trajectory] |None = None):
+        if trajs is not None:
+            self.trajs = list(trajs)
+        else:
+            self.trajs = list()
+
+    def __len__(self):
+        return len(self.trajs)
+
+    def __getitem__(self, idx):
+        return self.trajs[idx]
+
+    def __iter__(self):
+        return iter(self.trajs)
+
+    def append(self, traj: Trajectory):
+        self.trajs.append(traj)
+
+    @property
+    def Umeans(self):
+        return [traj.Umean for traj in self.trajs]
+
+def get_trajectories(dFADs: gpd.GeoDataFrame, segment_length: int, 
+                     maxdt=48, dt = 4,  u = 'x_speed', v = 'y_speed')->Trajectories:
+    trajs = Trajectories()
+    for dFAD in range(len(dFADs)):
+            traj = dFAD_trajectry(dFADs, dFAD, u= u , v = v)
+            buoy_name = dFADs.at[dFAD, 'BuoyName']
+            segments = traj.splice_dt_toolarge(maxdt=maxdt)
+            buoy_chunk_idx = 0
+    
+            for seg in segments:
+                if len(seg.t) <= 1:
+                    continue
+                seg_norm = seg.normalize_t(dt=dt)
+                chunks = seg_norm.splice_even_trajectories(segment_length)
+                for chunk in chunks:
+                   trajs.append(chunk)
+    return trajs
 
 def merge_trajs(trajectories: list[Trajectory])-> Trajectory:
     """Merges Trajectories into one trajectory"""
@@ -466,6 +516,7 @@ def calc_powerspectrum(dFADs: gpd.GeoDataFrame, segment_length: int, interp_dt =
                 idx += 1
             
     return pd.DataFrame({'freq': freqs, 'PSD': psds, 'VARS': VARS, 'starttime': startdate_list}, index = trajidx)
+
 
 ### Coherence calciations 
 class coherence_traj:
