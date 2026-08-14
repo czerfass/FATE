@@ -102,7 +102,13 @@ class CreatePlotAnimated(Scene):
                 self.add(Plottools.make_live_path(
                     plane, item['traj'], item['color'], tracker, t0_np))
 
-        self.play(tracker.animate.set_value(total_hours), run_time=10)
+        leadtime_label = always_redraw(
+            lambda: Tex(f'Leadtime: {tracker.get_value():.0f} hrs', color=BLACK, font_size=28)
+                .to_corner(DR, buff=0.4)
+        )
+        self.add(leadtime_label)
+
+        self.play(tracker.animate.set_value(total_hours), run_time=10, rate_func=linear)
 
         # Post-animation: fade in final dots + labels across all panels
         fade_ins = []
@@ -131,7 +137,82 @@ class CreatePlotAnimated(Scene):
             self.play(AnimationGroup(*fade_ins, lag_ratio=0.1), run_time=2)
         self.wait(2)
 
-
+class GLORYS_Bias_animation(Scene):
+    def construct(self):
+            self.camera.background_color = WHITE
+            state = PlotState()
+            tools = Plottools(state)
+            state.reset()
+            fl = pd.Timedelta(4, 'days')
+    
+            s1, a1, t0_1, hrs_1, p1 = tools.setup_subplot(
+                dFADs, dFAD_index, [fc_glorys_bias_pers],
+                starttime=starttime, forecast_length=fl, currents_dataset=GLORYs)
+            
+    
+            row1 = VGroup(s1,).arrange(RIGHT, buff=1)
+        
+            group = VGroup(row1).arrange(DOWN)
+    
+            scene_legend = Plottools.build_legend(state.legend_items) if state.legend_items else None
+            if scene_legend:
+                scene_legend.next_to(group, DOWN, buff=0.3)
+                group.add(scene_legend)
+            text_main = Tex('Forecasting Methods', color=BLACK, font_size=50)
+            starttime_str = pd.Timestamp(state.starttime_str).date().strftime('%Y-%m-%d')
+            text_sub = Tex(f'4 Day Forecasts for {state.dFAD_name} on {starttime_str}',
+                           color=BLACK, font_size=30)
+            text_group = VGroup(text_main, text_sub).arrange(DOWN, buff=0.3)
+            text_group.next_to(group, UP, buff=0.5)
+            group.add(text_group)
+            group = Plottools.fit_to_screne(group)
+            self.add(group)
+    
+            # Single tracker drives all four panels in lockstep
+            t0_np = t0_1
+            total_hours = hrs_1
+            tracker = ValueTracker(0)
+    
+            # Add always_redraw live paths AFTER fit_to_screne so planes are in final positions
+            for anim_data, plane in [(a1, p1)]:
+                for item in anim_data:
+                    self.add(Plottools.make_live_path(
+                        plane, item['traj'], item['color'], tracker, t0_np))
+    
+            leadtime_label = always_redraw(
+                lambda: Tex(f'Leadtime: {tracker.get_value():.0f} hrs', color=BLACK, font_size=28)
+                    .to_corner(DR, buff=0.4)
+            )
+            self.add(leadtime_label)
+    
+            self.play(tracker.animate.set_value(total_hours), run_time=10, rate_func=linear)
+    
+            # Post-animation: fade in final dots + labels across all panels
+            fade_ins = []
+            for anim_data, plane in [(a1, p1), ]:
+                for item in anim_data:
+                    traj  = item['traj']
+                    color = item['color']
+                    label = item['label']
+                    loc   = item['dot_location']
+                    points = Plottools.points_on_traj(plane, traj, color=color,
+                                                      points_every=24, radius=0.08)
+                    if item['is_dFAD']:
+                        labels = Plottools.label_dots(points, label_every=1, dt=24, location=loc)
+                    elif label == 'Persistence':
+                        labels = Plottools.label_dots(points, label_every=1, dt=24, color=color,
+                                                      buff=0.55, location=UL,
+                                                      persistence_label=True, traj=traj)
+                    elif label == 'No Forecast':
+                        labels = Plottools.label_dots(points, label_every=1, dt=24, color=color,
+                                                      location=UP, no_forecast_label=True)
+                    else:
+                        labels = VGroup()
+                    fade_ins.append(FadeIn(VGroup(points, labels)))
+    
+            if fade_ins:
+                self.play(AnimationGroup(*fade_ins, lag_ratio=0.1), run_time=2)
+            self.wait(2)
 if __name__ == '__main__': 
     ##
     args = argparse.ArgumentParser()
@@ -180,7 +261,7 @@ if __name__ == '__main__':
             "preview": False,
         }):
             
-            SceneClass = CreatePlotAnimated if args.animate else CreatePlot
+            SceneClass = GLORYS_Bias_animation if args.animate else CreatePlot
             Scene = SceneClass()
             Scene.render()
             if not args.r: 

@@ -352,6 +352,99 @@ def table1(): # table1
     dfi.export(table, settings.FIGURES_PAPER_DIR / 'Table1.png', use_mathjax=True)  
     print(f'Table1 Saved to: {output_name}')
 
+def table2():
+    from functions.corrections import Calc_Z, calc_R_anything, Regression, regression_u, calc_pearson
+    ds = gpd.read_parquet(settings.dFAD_DATA) 
+    windll = funcs.generate_longlist(ds, extra_columns = ['mapped_u', 'mapped_v', 
+                                                          'mapped_u_clim', 'mapped_v_clim'
+                                                        ])
+    windll['Time']   = pd.to_datetime(windll.Time)
+    windll['U']      = windll.x_speed       + 1j*windll.y_speed
+    windll['Uo_15m'] = windll.mapped_u      + 1j*windll.mapped_v
+    windll['U_clim'] = windll.mapped_u_clim + 1j*windll.mapped_v_clim
+
+
+    Methods = [r'$\langle U \rangle$', r'$U - U_{clim}(t,lat)$', r'$U = \bar{U_i}$', r'$U- \bar{U_i}$']
+    model_names = ['Currents 15m'] * len(Methods)
+    table = pd.DataFrame(columns=['Method', r'$\lvert R \rvert$', 'arg(R)', r'$r_u$', r'$r_v$'])
+
+    def calc_row(U, W, mean, method_name, mean_w=None):
+        row = []
+        row.append(method_name)
+        if mean_w is None:
+            mean_w = mean
+        if isinstance(mean, str):
+            mean_real = 'mean'
+            mean_imag = 'mean'
+        else:
+            mean_real = np.real(mean)
+            mean_imag = np.imag(mean)
+        if isinstance(mean_w, str):
+            mean_w_real = 'mean'
+            mean_w_imag = 'mean'
+        else:
+            mean_w_real = np.real(mean_w)
+            mean_w_imag = np.imag(mean_w)
+
+        R = calc_R_anything(U, W, mean, mean_w)
+        r_u = calc_pearson(np.real(U), np.real(W), mean=mean_real, mean_w=mean_w_real)
+        r_v = calc_pearson(np.imag(U), np.imag(W), mean=mean_imag, mean_w=mean_w_imag)
+        row.append(np.abs(R))
+        row.append(np.angle(R, deg=True))
+        row.append(r_u)
+        row.append(r_v)
+        return row
+
+    def calc_row_segment_means(dFADs, method_name):
+        import functions.Autocorrelation as auto 
+        dFAD_trajs = auto.get_trajectories(dFADs, segment_length=7, maxdt=48, dt =4)
+        model_trajs = auto.get_trajectories(dFADs, 7, 48, 4, u= 'mapped_u', v ='mapped_v')
+        dFAD_umeans = np.array(dFAD_trajs.Umeans)
+        model_umeans = np.array(model_trajs.Umeans)
+        return calc_row(dFAD_umeans, model_umeans,mean = 'means', method_name = method_name)
+    
+    def calc_row_within_segment(dFADs, method_name): 
+        import functions.Autocorrelation as auto
+        ## Could try to calc num and denominator independently
+        dFAD_trajs = auto.get_trajectories(dFADs, segment_length=7, maxdt=48, dt =4)
+        model_trajs = auto.get_trajectories(dFADs, 7, 48, 4, u= 'mapped_u', v ='mapped_v')
+        row =[]
+        Us = []
+        U_means= []
+        model_Us = []
+        model_U_means = []
+
+        for dFAD_traj, model_traj in zip(dFAD_trajs, model_trajs):
+            Us.extend(dFAD_traj.U)
+            traj_length = len(dFAD_traj.U)
+            U_means.extend([dFAD_traj.Umean]*traj_length)
+            model_Us.extend(model_traj.U)
+            traj_length = len(model_traj.U)
+            model_U_means.extend([model_traj.Umean]*traj_length)
+        return calc_row(np.array(Us), np.array(model_Us), mean = np.array(U_means),
+                        mean_w = np.array(model_U_means), method_name= method_name)
+
+    row0 = calc_row(windll.U,windll.Uo_15m, mean= 'mean', method_name =Methods[0] )
+    row1 = calc_row(windll.U, windll.Uo_15m, windll.U_clim, method_name =Methods[1])
+    row2 = calc_row_segment_means(dFADs = ds, method_name = Methods[2])
+    row3 = calc_row_within_segment(ds, method_name = Methods[3])
+    table.loc[0] = row0
+    table.loc[1] = row1
+    table.loc[2] = row2
+    table.loc[3] = row3
+
+    output_name = settings.FIGURES_PAPER_DIR / 'Table2.tex'
+    table.to_latex(output_name,
+                   index=False,
+                   escape=False,
+                   float_format='%.4f')
+    print(f'saved Table 2: {output_name}')
+    # import dataframe_image as dfi
+    # # Export table image with floats rounded to 3 decimal places
+    # table = table.style.format(precision=3)
+    # dfi.export(table, settings.FIGURES_PAPER_DIR / 'Table2.png', use_mathjax=True)  
+
+
 def FIG6(): # FIG 6
     """ 
     Makes three plots 
@@ -717,7 +810,6 @@ def FIG9():
     ax0.legend(loc='lower left')
     ax0b.legend(loc='lower right')
     #x0.set_xticks(['2024'], )
-
     vmax = float(np.nanpercentile(np.abs(uo_profile.values), 98))
     pcm = ax22.pcolormesh(uo_profile.time.values +pd.Timedelta(15, 'Days'), uo_profile.latitude.values,
                           uo_profile.values.T,
@@ -731,36 +823,30 @@ def FIG9():
                    cmap='RdBu_r', vmin=-vmax, vmax=vmax, shading='auto')
     ax3.scatter(time_list, lat_centers[dFADs_maxs], s = 20, c= 'k')
     ax3.set_xlim(pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'))
-    ax3.set_ylim(3,9)
+    ax3.set_ylim(4.5,7.75)
     ax3.set_title('dFAD Mean Zonal Velocity')
     ax3.set_ylabel('Latitude')
     ax3.hlines([4.5, 7.75] ,pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'),color = 'k', alpha = 0.4, ls = ':')
     ax3.text(pd.Timestamp('2024-06-01'), 7.76 , 'Geofenced Boundary', ha = 'center', fontsize = 10, alpha = 0.6) 
-    fig.colorbar(pcm, cax=cax3, label='uo (m/s)', orientation='horizontal')
+    fig.colorbar(pcm, cax=cax3, label='Zonal Velocity (m/s)', orientation='horizontal')
     ax22.set_ylabel('Latitude')
     ax22.set_xlim(pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'))
-    ax22.set_ylim(3,9)
+    ax22.set_ylim(4.5,7.75)
+    # ax22.set_ylim(3,9)
     ax22.set_title('GLORYs Mean Zonal Velocity')
-    
+    ## calculating Pattern corrilation
+    model_patern = uo_profile.interp(latitude = lat_centers, time = time_list).transpose('latitude', 'time').to_numpy().flatten()
+    dFAD_pattern = profiles.flatten()
+    mask = ~(np.isnan(model_patern) | np.isnan(dFAD_pattern))
+    pattern_corr = np.corrcoef(model_patern[mask], dFAD_pattern[mask])[0,1]
+    print(f'Pattern Correilation {pattern_corr:0.2f}')
     for d in pd.to_datetime(['2022-01-01', '2023-01-01', '2024-01-01', '2025-01-01']):
         ax22.axvline(d, color='k', lw=0.8)
         ax3.axvline(d, color ='k' , lw = 0.8)
-    
-
-    # Adjust the GridSpec to remove horizontal spacing between lower plots
-
     # shared x-label for the top-row profile panels
     ax0.set_title(r'Yearly Variations in Currents and Errors')
-    # Reserve bottom space for legend below ax0
-    # fig.tight_layout(rect=[0, 0.1, 1, 1])
     ax0_y0 = ax22.get_position().y0  # bottom of ax0 in figure coords after tight_layout
-    # fig.legend(loc='upper center', bbox_to_anchor=(0.5, ax0_y0 - 0.1),
-    #         bbox_transform=fig.transFigure, fancybox=True, shadow=True, ncol=3)
-    axes =[ax0, ax22, ax3]
-    letters = ['a' , 'b', 'c']
-    # for idx, (ax, letter) in enumerate(zip(axes, letters)):
-    #     ax.text(0.02, 0.98, letter, transform=ax.transAxes,
-    #             fontsize=12, fontweight='bold', va='top')
+
     fig.tight_layout()
     ax0, ax22, ax3 = label_subplots([ax0, ax22, ax3])
     output_name = plot_outputpath / f'FIG9.{FILE_FORMAT}'
@@ -881,242 +967,19 @@ def FIG10():
     fig.savefig(output_name, format=FILE_FORMAT)
     print(f'Figure10: saved to: {output_name}')
 
-def FIG9TEST():
-    import matplotlib.colors as colors
-     #_________________________________
-    # cmems = xr.open_dataset(r'Data\cmems_monthly.nc')
-    cmems = xr.open_dataset(settings.DATA_DIR / 'cmems_monthly.nc')
-    dFADs = gpd.read_parquet(settings.dFAD_DATA)
-    longlist = funcs.generate_longlist(dFADs)
-    Forecast_data = settings.FORECAST_DIR / 'cmems_bias_pers_meanremoved_2026.csv'
-    fc = pd.read_csv(Forecast_data)
-    fc = opf.Prime_forecast_dataframe(fc)
-    merged = opf.merged_dataframe_add_all_columns(fc, dFADs)
-    qdata = xr.load_dataset(settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026_vars.nc')
-
-    from matplotlib.gridspec import GridSpec
-    # loading data
-    merged["startday"] = merged.groupby(['BuoyID', 'starttime'], observed= False)['starttime'].transform('first')
-    merged['startday'] = merged['startday'].dt.date
-    #merged = opf.calc_intial_dFAD_var(merged, longlist)
-    bins = np.linspace(0,8*24,2*24+1)
-    merged["lead_bins"] = pd.cut(merged["leadtime"], bins)
-    binlist = merged["lead_bins"].unique()
-    a  =binlist[18] ## was using binlist[7] which is 24 hours but stated it was 72 hours
-    fclt =  merged.groupby('lead_bins', observed= False).get_group(a).copy() 
-    fclt_daily = fclt.groupby('startday', observed= False)['error_km'].median()
-    fclt_daily = fclt_daily.to_frame(name ='error_km').reset_index()
-    fclt_daily['error30day'] = fclt_daily['error_km'].rolling(30,1,center = True).median()
-    ##calcuating expected error at 72 hours 
-    def reconstruct_errors(fclt,qdata, leadtime_label = '72', qlabel = '2'):
-        fclt[f'error_km_{leadtime_label}_{qlabel}']= (qdata.Intercept.values 
-                                                     + qdata.initial_speed_dif_mag.values*fclt['initial_speed_dif_mag'] 
-                                                     + qdata.initial_lat.values*fclt['initial_lat'] 
-                                                     + qdata.var_rolling.values*fclt['var_rolling'])
-        return fclt
-    qdata72 = qdata.sel(leadtime = 70, q= 0.7, method = 'nearest')
-    fclt = reconstruct_errors(fclt, qdata72, leadtime_label='72', qlabel ='75')
-    qdata72 = qdata.sel(leadtime = 70, q= 0.5, method = 'nearest')
-    fclt = reconstruct_errors(fclt, qdata72, leadtime_label='72', qlabel ='50')
-    qdata72 = qdata.sel(leadtime = 70, q= 0.25, method = 'nearest')
-    fclt = reconstruct_errors(fclt, qdata72, leadtime_label='72', qlabel ='25')
-    
-    
-    # Compute daily expected values for all quantiles
-    fclt_daily_expect_75 = fclt.groupby('startday', observed= False)['error_km_72_75'].mean()
-    fclt_daily_expect_75 = fclt_daily_expect_75.to_frame(name = 'error_km_72_75').reset_index()
-    fclt_daily_expect_75['error_km_72_75_30day'] = fclt_daily_expect_75['error_km_72_75'].rolling(30,1,center = True).mean()
-    
-    fclt_daily_expect_50 = fclt.groupby('startday', observed= False)['error_km_72_50'].mean()
-    fclt_daily_expect_50 = fclt_daily_expect_50.to_frame(name = 'error_km_72_50').reset_index()
-    fclt_daily_expect_50['error_km_72_50_30day'] = fclt_daily_expect_50['error_km_72_50'].rolling(30,1,center = True).mean()
-    
-    fclt_daily_expect_25 = fclt.groupby('startday', observed= False)['error_km_72_25'].mean()
-    fclt_daily_expect_25 = fclt_daily_expect_25.to_frame(name = 'error_km_72_25').reset_index()
-    fclt_daily_expect_25['error_km_72_25_30day'] = fclt_daily_expect_25['error_km_72_25'].rolling(30,1,center = True).mean()
-    
-    # Merge all quantile expectations
-    fclt_daily_expect = fclt_daily_expect_50.copy()
-    fclt_daily_expect['error_km_72_75_30day'] = fclt_daily_expect_75['error_km_72_75_30day']
-    fclt_daily_expect['error_km_72_25_30day'] = fclt_daily_expect_25['error_km_72_25_30day']
-
-    fclt_daily['starttime'] = pd.to_datetime(fclt_daily.startday)
-    fclt_daily['month'] = fclt_daily.starttime.dt.month
-    fclt_daily['day'] = fclt_daily.starttime.dt.day
-
-    #Calc Poofiles
-    longlist['year'] = longlist.Time.dt.year
-    longlist['month'] = longlist.Time.dt.month
-    month_bins = np.array([1,4,7,10,13])
-    longlist['season'] = pd.cut(longlist['month'], month_bins, right = False) # makes it [a,b) months 1-3, 4-6,7-9, 10-12
-    lat_bins = np.arange(4.5,7.76, 0.25)
-    longlist['lat_bin'] = pd.cut(longlist.lats, lat_bins, right = False)
-
-    def dFAD_var_hovmullet(l, bin_width = 0.25):
-        l =l[l.year >= 2022].copy()
-        bins = np.arange(4.5, 8.01, bin_width)
-        lat_list = bins[:-1] + np.diff(bins)/2
-        l['lat_bin'] = pd.cut(l.lats, bins, right = False)
-        years = l.year.sort_values().unique()
-        years = years[~np.isnan(years)]
-        #months = l.month.sort_values().unique()
-        # months = months[~np.isnan(months)]
-        months = l.season.sort_values().unique()
-        months = months.dropna()
-        lat_bins = l.lat_bin.sort_values().unique().dropna()
-        nlat_bins = len(lat_bins)
-        months_list = []
-        lat_lists =[]
-        # size grid by actual number of year/month combinations, not a hardcoded 4*12
-        grid = np.full((nlat_bins, len(years)*len(months)), np.nan)
-        month_idx = 0 ## index for month 
-        for y in years:
-            l_y = l[l.year == y]
-            for m in months: 
-                l_m = l_y[l_y.season == m]
-                # l_m = l_y[l_y.month == m]
-                lat_bin_idx = 0
-                for lb in lat_bins:
-                    l_b = l_m[l_m.lat_bin == lb]
-                    if len(l_b) > 20: 
-                        grid[lat_bin_idx,month_idx] =  l_b.x_speed.var()
-                    lat_bin_idx += 1
-                months_list.append(pd.Timestamp(f'{y}-{m.mid:.0f}'))
-                month_idx+= 1
-        months_list = np.array(months_list) + pd.Timedelta(15, unit='day')
-        return grid, months_list, lat_list
-    
-    dFAD_grid, month_list, lat_list = dFAD_var_hovmullet(longlist, bin_width=0.5)
-
-    ##calc Cross over point of SEC/NECC (ZERO crossing)
-    uo_profile = cmems.sel(depth=15.81007, method='nearest').mean(dim='longitude').uo
-
-    ## calc dFAD profiles, 
-    
-    def calc_lat_profile(longlist, lat_bins = np.arange(4.5,8.01, 0.50)):
-        longlist = longlist.copy()
-        lat_centers = lat_bins[:-1] + np.diff(lat_bins)/2 
-        longlist['lat_bin'] = pd.cut(longlist.lats, lat_bins, right = False)
-        longlist.sort_values('lat_bin')
-        profile = longlist.groupby('lat_bin', observed=False)['x_speed'].mean()
-        return lat_centers, profile.values
-    
-    longlist = longlist.sort_values(['year', 'month'])
-    monthly_groups =  longlist.groupby(['year', 'month'], observed = False)
-    profiles = np.zeros((len(lat_bins) -1, monthly_groups.ngroups))
-    groups = list(monthly_groups.groups)
-    time_list = []
-    for i in range(len(groups)): 
-        month = monthly_groups.get_group(groups[i])
-        lat_centers, profile = calc_lat_profile(month, lat_bins)
-        profiles[:,i] = profile
-        time_list.append(pd.Timestamp(f'{month.year.iloc[0]} - {month.month.iloc[0]}'))
-    time_list = np.array(time_list) + pd.Timedelta(15, 'Days')
-    dFADs_maxs = np.nanargmax(profiles, axis= 0 )
-
-    def calc_var(group):
-        return group.x_speed.var() + group.y_speed.var()
-    longlist['day'] = longlist.Time.dt.date
-    varts = longlist.groupby('day', observed = False).apply(calc_var, include_groups=False).reset_index(name = 'var')
-    varts = varts.rename(columns = {'day': 'startday'})
-    varts['var30day'] = varts['var'].rolling(30,10, center = True).mean()
-    varts['var90day'] = varts['var'].rolling(90,10, center = True).mean()
-
-
-    fig= plt.figure(figsize=(10,10), dpi=500)
-    gs = GridSpec(7, 1, height_ratios=[0.75, 1, 1, 0.05, 1, 1, 0.05])
-    ax0 = fig.add_subplot(gs[0,:])
-    ax1 = fig.add_subplot(gs[1,:])
-    ax2 = fig.add_subplot(gs[2,:])
-    cax2 = fig.add_subplot(gs[3,:])
-    ax4 = fig.add_subplot(gs[4,:])
-    ax5 = fig.add_subplot(gs[5,:])
-    cax3 = fig.add_subplot(gs[6,:])
-
-    ax0b = ax0.twinx()
-    ax0.plot(varts.startday, varts.var30day , label = r'30 Day mean dFAD $\sigma^2$')
-    ax0b.plot(fclt_daily.startday, fclt_daily.error30day, color = 'k', label = '30 day mean Forecast error')
-    
-    # Plot predicted error envelope with quantiles
-    startday = fclt_daily_expect.startday
-    ax0b.fill_between(startday, 
-                      fclt_daily_expect['error_km_72_25_30day'], 
-                      fclt_daily_expect['error_km_72_75_30day'],
-                      alpha=0.1, color='g', label='25th-75th percentile (predicted)')
-    ax0b.plot(startday, fclt_daily_expect['error_km_72_50_30day'], 
-              color='g', linewidth=2, label='Median (50th percentile, predicted)')
-    ax0.set(ylabel = r'$\sigma ^2$',xlim = [pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01')])
-    #ax0.tick_params(labelrotation = 45)
-    for d in pd.to_datetime(['2022-01-01', '2023-01-01', '2024-01-01', '2025-01-01']):
-        ax0.axvline(d, color='k', lw=0.8)
-    ax0b.set_ylabel('72hr Forecast error (km)')
-    ax1.hlines([4.5, 7.75] ,pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'),color = 'k', alpha = 0.4, ls = ':')
-    ax1.text(pd.Timestamp('2024-06-01'), 7.76 , 'Geofenced Boundary', ha = 'center', fontsize = 10, alpha = 0.6) 
-    ax0.legend(loc='lower left')
-    ax0b.legend(loc='lower right')
-    #x0.set_xticks(['2024'], )
-
-    vmax = float(np.nanpercentile(np.abs(uo_profile.values), 98))
-    pcm = ax1.pcolormesh(uo_profile.time.values +pd.Timedelta(15, 'Days'), uo_profile.latitude.values,
-                          uo_profile.values.T,
-                          cmap='RdBu_r', vmin=-vmax, vmax=vmax, shading='auto')
-    #Plots contour at zero speed
-    # ax22.contour(uo_profile.time.values, uo_profile.latitude.values, 
-    #          uo_profile.values.T, levels=[0], colors='black', linewidths=1.5, alpah = 0.8 )
-    #plots Max speeds 
-    ax1.scatter(uo_profile.time.values +pd.Timedelta(15, 'Days') , uo_profile.idxmax(dim = 'latitude').values, s = 20, c = 'k')
-    ax2.pcolormesh(time_list, lat_centers, profiles, 
-                   cmap='RdBu_r', vmin=-vmax, vmax=vmax, shading='auto')
-    ax2.scatter(time_list, lat_centers[dFADs_maxs], s = 20, c= 'k')
-    ax2.set_xlim(pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'))
-    ax2.set_ylim(3,9)
-    ax2.set_title('dFAD Mean Zonal Velocity')
-    ax2.set_ylabel('Latitude')
-    ax2.hlines([4.5, 7.75] ,pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'),color = 'k', alpha = 0.4, ls = ':')
-    ax2.text(pd.Timestamp('2024-06-01'), 7.76 , 'Geofenced Boundary', ha = 'center', fontsize = 10, alpha = 0.6) 
-    fig.colorbar(pcm, cax=cax2, label='uo (m/s)', orientation='horizontal')
-    ax1.set_ylabel('Latitude')
-    ax1.set_xlim(pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'))
-    ax1.set_ylim(3,9)
-    ax1.set_title('GLORYs Mean Zonal Velocity')
-    
-    for d in pd.to_datetime(['2022-01-01', '2023-01-01', '2024-01-01', '2025-01-01']):
-        ax1.axvline(d, color='k', lw=0.8)
-        ax2.axvline(d, color ='k' , lw = 0.8)
-
-    norm = colors.TwoSlopeNorm(vcenter=np.nanmean(dFAD_grid), vmin=0, vmax=0.12)
-    dcm = ax4.pcolormesh(month_list, lat_list, dFAD_grid, 
-                 cmap='RdBu_r', shading='auto', norm=norm)
-    fig.colorbar(dcm, cax= cax3, label ='zonal Var m^2/s^2',  orientation='horizontal')
-    # Adjust the GridSpec to remove horizontal spacing between lower plots
-
-    # shared x-label for the top-row profile panels
-    ax0.set_title(r'Yearly Variations in Currents and Errors')
-
-    fig.tight_layout()
-    ax0, ax1, ax2 = label_subplots([ax0, ax1, ax2])
-    output_name = plot_outputpath / f'FIG9TEST.{FILE_FORMAT}'
-    fig.savefig(output_name, format=FILE_FORMAT, bbox_inches='tight')
-    print(f'Figure8 saved to: {output_name}')
-
-    # calc corrilaton between Variance rolling mean and dFAD forecast errors
-    fclt_varts = fclt_daily.merge(varts, how = 'left', on = 'startday')
-    print('corrilation between 30 day forecast errors and 30 day variance:')
-    print(fclt_varts['error30day'].corr(fclt_varts['var30day'].shift(3)))
-
 if __name__ =='__main__': 
     import argparse
 
-    all_targets = [ 'table1', 'FIG5', 'FIG6', 'FIG7', 'FIG8', 'FIG9', 'FIG10', 'FIG9TEST']
+    all_targets = [ 'table1','table2', 'FIG5', 'FIG6', 'FIG7', 'FIG8', 'FIG9', 'FIG10',]
     func_map = {
         'table1': table1,
+        'table2': table2,
         'FIG5':   FIG5,
         'FIG6':   FIG6,
         'FIG7':   FIG7,
         'FIG8':   FIG8,
         'FIG9' : FIG9,
         'FIG10' : FIG10, 
-        'FIG9TEST': FIG9TEST
     }
 
     parser = argparse.ArgumentParser(description='Generate figures and tables for the dFAD forecasting paper.')

@@ -52,6 +52,7 @@ print(f'Output file will be: {output_file}')
 cmems = xr.open_dataset(settings.GLORYS_FILE)
 oscar = xr.open_dataset(settings.OSCAR_FILE)
 era   = xr.open_dataset(settings.ERA5_FILE)
+clim = xr.open_dataset(settings.CLIMATOLOGY_DAILY).mean('longitude')
 if args.file is not None: ## loads extra file
     print(f'trying to load extra file at {settings.DATA_DIR / args.file}') 
     extra_file = xr.open_dataset(settings.DATA_DIR / args.file)
@@ -103,6 +104,9 @@ dFADs = Add_interp_currents(dFADs, cmems.vo, cmems.uo, tag = '_55', depth = 55.7
 print('50 Done')
 dFADs = Add_interp_currents(dFADs, cmems.vo, cmems.uo, tag = '_110', depth = 109.7293)
 print('100 Done')
+
+dFADs = Add_interp_currents(dFADs, clim.vo, clim.up, tag = '_clim', longitude=False)
+print('Climatology (t,lat) done')
 
 
 dFADs.to_parquet(output_file)

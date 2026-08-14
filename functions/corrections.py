@@ -44,17 +44,22 @@ def Regression3(data, U='U', Uo='Uo', W='W', Ust='Ust'):
     return coefficients
 
 
-def calc_R_anything(U, W, mean:str| np.ndarray = 'mean'):
+def calc_R_anything(U, W, mean:str| np.ndarray = 'mean', mean_w:str| np.ndarray | None = None):
     """
     u(u,v) 
     U = u + iv , W = u + iv 
+    mean_w: mean to subtract from W. Defaults to `mean` (subtracting the same mean from both).
     """
+    if mean_w is None:
+        mean_w = mean
     if isinstance(mean, str):
         U = U - np.mean(U)
-        W = W - np.mean(W)
     else:
         U = U - mean
-        W = W - mean
+    if isinstance(mean_w, str):
+        W = W - np.mean(W)
+    else:
+        W = W - mean_w
 
     num = np.mean(np.conjugate(U)*W)
     a = np.mean(np.conjugate(U)*U)
@@ -68,13 +73,18 @@ def regression_u(longlist, coefficients, Uo='Uo', W='W', suffix=None):
     longlist['Ureg_' + suffix] = coefficients[0]*Uo_anom + coefficients[1]*W_anom + longlist['U'].mean()
     return longlist
 
-def calc_pearson(u, w, mean='mean'):
+def calc_pearson(u, w, mean='mean', mean_w=None):
+    """mean_w: mean to subtract from w. Defaults to `mean` (subtracting the same mean from both)."""
+    if mean_w is None:
+        mean_w = mean
     if isinstance(mean, str):
         u = u - np.mean(u)
-        w = w - np.mean(w)
     else:
         u = u - mean
-        w = w - mean
+    if isinstance(mean_w, str):
+        w = w - np.mean(w)
+    else:
+        w = w - mean_w
 
     num = np.mean(u * w)
     a = np.mean(u * u)
