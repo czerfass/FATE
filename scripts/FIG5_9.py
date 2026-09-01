@@ -42,7 +42,7 @@ FILE_FORMAT = 'pdf'  # default output format, overridden via --png CLI flag
 def FIG5():
     data= {
         'No Forecast':     ['No_forecast', 'forestgreen'],
-        'Climatology':      ['climatological2024', 'dodgerblue'],
+        'Climatology':      ['climatology_2026', 'dodgerblue'],
         'Persistence':      ['persistence', 'blueviolet'],
         'GLORYs':             ['CMEMS_2026', 'orange'],
         'GLORYs+bias' :       ['cmems_bias_meanremoved_2026', 'red'],
@@ -59,23 +59,12 @@ def FIG5():
         dslist.append(ds)
         filenames.append(item[0])
 
-    ## fix persistance 
-    # if 'Persistence' in data.keys():
-    #     pers_idx = list(data.keys()).index('Persistence')
-    #     persistance = dslist[pers_idx]
-    #     persistance = persistance.drop(columns= ["BouyID", 'speed_ms_persistence'])
 
-    #     # to fix persistance column names intial
-    #     persistance=persistance.rename(columns={"Latitude_true" : "lat_true", "Longitude_true": "lon_true", 
-    #                         "Latitude_persistence": "lat_forcast",
-    #                         "Longitude_persistence": "lon_forcast", 
-    #                         "lead_time_hours": "leadtime" , "DateTime": "Time"})
-    #     dslist[pers_idx] = persistance
 
     bins = np.arange(0,7*24+1,4)
     bins[0] = 0.1
     skill_score = True ## False: does not interpolate 
-    recalc_skill_score = False  #(True: takes a 5-10 minutes to run)
+    recalc_skill_score = True  #(True: takes a 5-10 minutes to run)
     #Outputs to be plotted
     ltes = []
     stds = []
@@ -108,14 +97,14 @@ def FIG5():
             # interp_dir.mkdir(parents=True, exist_ok=True)
             interp_path = interp_dir / f'{filenames[i]}_interp.csv'
             if interp_path.exists():
-                print(f'loading cached interpolated skill score {i}')
+                print(f'loading cached interpolated skill score {list(data.keys())[i]}')
                 dsi = pd.read_csv(interp_path)
             else:
-                print(f'Interpolating dataset {i}')
+                print(f'Interpolating dataset {list(data.keys())[i]}')
                 dsi = opf.add_starttime(dsi)
                 dsi = dsi.groupby(['BuoyID','starttime'], observed= False).apply(opf.interpolate_data, include_groups = False).reset_index(level=['BuoyID', 'starttime']).reset_index(drop=True)
                 dsi.to_csv(interp_path, index=False)
-            print(f'calcuating skill score {i}')
+            print(f'calcuating skill score {list(data.keys())[i]}')
             dsi = dsi.groupby(['BuoyID','starttime'], observed= False).apply(opf.dtrue, include_groups = False).reset_index(level=['BuoyID', 'starttime']).reset_index(drop=True)
             dsi['dlat_true_km'] = dsi['dlat_true']*110
             dsi['dlon_true_km'] =dsi['dlon_true']*110
@@ -141,7 +130,10 @@ def FIG5():
                                 dsi['error_cum'] / dsi['l_o_sum'],
                                 np.nan)
             dsi['skillscore'] = (1 - dsi['s'] / n_tol).clip(lower=0)
-
+            ### printing d/l for each method. 
+            leadbins = dsi.lead_bins.unique()
+            dsi_7 = dsi[dsi.lead_bins == leadbins[-1]]
+            print(f'd/l : {dsi.dcum.mean()/dsi.error_km.mean():0.2f}')
             ss = dsi.groupby("leadtime", observed=False)['skillscore'].mean()
             ss = ss.reindex(bins).to_numpy()  # align to full bins so all datasets stack to the same shape
             sss.append(ss)
@@ -346,11 +338,11 @@ def table1(): # table1
     escape=False, 
     float_format='%.4f'  # IMPORTANT
 )
-    import dataframe_image as dfi
-    # Export table image with floats rounded to 3 decimal places
-    table = table.style.format(precision=3)
-    dfi.export(table, settings.FIGURES_PAPER_DIR / 'Table1.png', use_mathjax=True)  
-    print(f'Table1 Saved to: {output_name}')
+    # import dataframe_image as dfi
+    # # Export table image with floats rounded to 3 decimal places
+    # table = table.style.format(precision=3)
+    # dfi.export(table, settings.FIGURES_PAPER_DIR / 'Table1.png', use_mathjax=True)  
+    # print(f'Table1 Saved to: {output_name}')
 
 def table2():
     from functions.corrections import Calc_Z, calc_R_anything, Regression, regression_u, calc_pearson
@@ -364,7 +356,10 @@ def table2():
     windll['U_clim'] = windll.mapped_u_clim + 1j*windll.mapped_v_clim
 
 
-    Methods = [r'$\langle U \rangle$', r'$U - U_{clim}(t,lat)$', r'$U = \bar{U_i}$', r'$U- \bar{U_i}$']
+    Methods = [ r'$U - \langle U \rangle$', 
+                r'$U - U_{clim}(t,\mathrm{lat})$',
+                r'$\bar{U_i}$', 
+                r'$U - \bar{U_i}$']
     model_names = ['Currents 15m'] * len(Methods)
     table = pd.DataFrame(columns=['Method', r'$\lvert R \rvert$', 'arg(R)', r'$r_u$', r'$r_v$'])
 
@@ -413,6 +408,7 @@ def table2():
         U_means= []
         model_Us = []
         model_U_means = []
+        Rs = []
 
         for dFAD_traj, model_traj in zip(dFAD_trajs, model_trajs):
             Us.extend(dFAD_traj.U)
@@ -421,6 +417,9 @@ def table2():
             model_Us.extend(model_traj.U)
             traj_length = len(model_traj.U)
             model_U_means.extend([model_traj.Umean]*traj_length)
+            Rs.append(calc_R_anything(dFAD_traj.U, model_traj.U, ) )
+            ## another way of calcuating the mean R of each segments
+        print(f'Mean segment R {np.abs(np.mean(Rs))}, arg(R) {np.mean(np.angle(Rs, deg = True))}')
         return calc_row(np.array(Us), np.array(model_Us), mean = np.array(U_means),
                         mean_w = np.array(model_U_means), method_name= method_name)
 
@@ -439,10 +438,6 @@ def table2():
                    escape=False,
                    float_format='%.4f')
     print(f'saved Table 2: {output_name}')
-    # import dataframe_image as dfi
-    # # Export table image with floats rounded to 3 decimal places
-    # table = table.style.format(precision=3)
-    # dfi.export(table, settings.FIGURES_PAPER_DIR / 'Table2.png', use_mathjax=True)  
 
 
 def FIG6(): # FIG 6
@@ -471,7 +466,7 @@ def FIG6(): # FIG 6
     ax1.set_ylabel("Forecast Positions Error km")
     ax1.set_xlabel(r'Initial speed error $ |\mathbf{u_{FAD}} - \mathbf{u_{GLORYS}}|$')
     ax1.set_xlim(0,0.8)
-    ax1.set_ylim(0,150)
+    ax1.set_ylim(0,155)
     ax1.set_title(
     "Initial speed error "
     r"$|\mathbf{u}_{FAD} - \mathbf{u}_{GLORYS}|$"
@@ -672,7 +667,6 @@ def FIG8():  ## produces figure 8
 
 def FIG9():
      #_________________________________
-    # cmems = xr.open_dataset(r'Data\cmems_monthly.nc')
     cmems = xr.open_dataset(settings.DATA_DIR / 'cmems_monthly.nc')
     dFADs = gpd.read_parquet(settings.dFAD_DATA)
     longlist = funcs.generate_longlist(dFADs)
@@ -681,25 +675,20 @@ def FIG9():
     fc = opf.Prime_forecast_dataframe(fc)
     merged = opf.merged_dataframe_add_all_columns(fc, dFADs)
     qdata = xr.load_dataset(settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026_vars.nc')
-    # clim = xr.load_dataset(settings.DATA_DIR / 'drifter_monthlymeans_9c26_64bd_a00e_U1780506785300.nc')
-    # clim = clim.sel(latitude = 5, longitude = -163.6, method= 'Nearest')
-    # breakpoint()
-    # clim = clim.to_pandas()
-    # breakpoint()
-        ### recreating the figure above  to be in one time series with profiles for each year plotted below
+
     from matplotlib.gridspec import GridSpec
     # loading data
     merged["startday"] = merged.groupby(['BuoyID', 'starttime'], observed= False)['starttime'].transform('first')
     merged['startday'] = merged['startday'].dt.date
-    #merged = opf.calc_intial_dFAD_var(merged, longlist)
+    
     bins = np.linspace(0,8*24,2*24+1)
     merged["lead_bins"] = pd.cut(merged["leadtime"], bins)
     binlist = merged["lead_bins"].unique()
-    a  =binlist[18] ## was using binlist[7] which is 24 hours but stated it was 72 hours
+    a  =binlist[18] #72 hours
     fclt =  merged.groupby('lead_bins', observed= False).get_group(a).copy() 
     fclt_daily = fclt.groupby('startday', observed= False)['error_km'].median()
     fclt_daily = fclt_daily.to_frame(name ='error_km').reset_index()
-    fclt_daily['error30day'] = fclt_daily['error_km'].rolling(30,1,center = True).median()
+    fclt_daily['error30day'] = fclt_daily['error_km'].rolling(30,1,).median()
     ##calcuating expected error at 72 hours 
     def reconstruct_errors(fclt,qdata, leadtime_label = '72', qlabel = '2'):
         fclt[f'error_km_{leadtime_label}_{qlabel}']= (qdata.Intercept.values 
@@ -718,15 +707,15 @@ def FIG9():
     # Compute daily expected values for all quantiles
     fclt_daily_expect_75 = fclt.groupby('startday', observed= False)['error_km_72_75'].mean()
     fclt_daily_expect_75 = fclt_daily_expect_75.to_frame(name = 'error_km_72_75').reset_index()
-    fclt_daily_expect_75['error_km_72_75_30day'] = fclt_daily_expect_75['error_km_72_75'].rolling(30,1,center = True).mean()
+    fclt_daily_expect_75['error_km_72_75_30day'] = fclt_daily_expect_75['error_km_72_75'].rolling(30,1,).mean()
     
     fclt_daily_expect_50 = fclt.groupby('startday', observed= False)['error_km_72_50'].mean()
     fclt_daily_expect_50 = fclt_daily_expect_50.to_frame(name = 'error_km_72_50').reset_index()
-    fclt_daily_expect_50['error_km_72_50_30day'] = fclt_daily_expect_50['error_km_72_50'].rolling(30,1,center = True).mean()
+    fclt_daily_expect_50['error_km_72_50_30day'] = fclt_daily_expect_50['error_km_72_50'].rolling(30,1,).mean()
     
     fclt_daily_expect_25 = fclt.groupby('startday', observed= False)['error_km_72_25'].mean()
     fclt_daily_expect_25 = fclt_daily_expect_25.to_frame(name = 'error_km_72_25').reset_index()
-    fclt_daily_expect_25['error_km_72_25_30day'] = fclt_daily_expect_25['error_km_72_25'].rolling(30,1,center = True).mean()
+    fclt_daily_expect_25['error_km_72_25_30day'] = fclt_daily_expect_25['error_km_72_25'].rolling(30,1,).mean()
     
     # Merge all quantile expectations
     fclt_daily_expect = fclt_daily_expect_50.copy()
@@ -747,8 +736,8 @@ def FIG9():
 
 
     ##calc Cross over point of SEC/NECC (ZERO crossing)
+    cmems = cmems.sel(latitude = slice(4.5, 7.75))
     uo_profile = cmems.sel(depth=15.81007, method='nearest').mean(dim='longitude').uo
-
     ## calc dFAD profiles, 
     
     def calc_lat_profile(longlist, lat_bins = np.arange(4.5,8.01, 0.50)):
@@ -777,8 +766,8 @@ def FIG9():
     longlist['day'] = longlist.Time.dt.date
     varts = longlist.groupby('day', observed = False).apply(calc_var, include_groups=False).reset_index(name = 'var')
     varts = varts.rename(columns = {'day': 'startday'})
-    varts['var30day'] = varts['var'].rolling(30,10, center = True).mean()
-    varts['var90day'] = varts['var'].rolling(90,10, center = True).mean()
+    varts['var30day'] = varts['var'].rolling(30,10, ).mean()
+    varts['var90day'] = varts['var'].rolling(90,10,).mean()
 
 
     fig= plt.figure(figsize=(10,10), dpi=500)
@@ -788,67 +777,67 @@ def FIG9():
     ax3 = fig.add_subplot(gs[2,:])
     cax3 = fig.add_subplot(gs[3,:])
 
+    ## Top pannel - Var left axis, Forecast errors right axis
     ax0b = ax0.twinx()
-    ax0.plot(varts.startday, varts.var30day , label = r'30 Day mean dFAD $\sigma^2$')
-    ax0b.plot(fclt_daily.startday, fclt_daily.error30day, color = 'k', label = '30 day mean Forecast error')
-    
+    ax0.plot(varts.startday, varts.var30day , label = r'Daily dFAD $\sigma^2_{30day}$')
+    ax0b.plot(fclt_daily.startday, fclt_daily.error30day, color = 'k', label = 'Daily Mean Forecast Error (observed)')
     # Plot predicted error envelope with quantiles
     startday = fclt_daily_expect.startday
     ax0b.fill_between(startday, 
                       fclt_daily_expect['error_km_72_25_30day'], 
                       fclt_daily_expect['error_km_72_75_30day'],
-                      alpha=0.1, color='g', label='25th-75th percentile (predicted)')
+                      alpha=0.1, color='g', label='Daily 25th-75th percentile (predicted)')
     ax0b.plot(startday, fclt_daily_expect['error_km_72_50_30day'], 
-              color='g', linewidth=2, label='Median (50th percentile, predicted)')
+              color='g', linewidth=2, label='Daily 50th percentile (predicted)')
     ax0.set(ylabel = r'$\sigma ^2$',xlim = [pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01')])
-    #ax0.tick_params(labelrotation = 45)
+    
     for d in pd.to_datetime(['2022-01-01', '2023-01-01', '2024-01-01', '2025-01-01']):
         ax0.axvline(d, color='k', lw=0.8)
     ax0b.set_ylabel('72hr Forecast error (km)')
-    ax22.hlines([4.5, 7.75] ,pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'),color = 'k', alpha = 0.4, ls = ':')
-    ax22.text(pd.Timestamp('2024-06-01'), 7.76 , 'Geofenced Boundary', ha = 'center', fontsize = 10, alpha = 0.6) 
     ax0.legend(loc='lower left')
     ax0b.legend(loc='lower right')
-    #x0.set_xticks(['2024'], )
+    ## pannel 2 and 3. GLORYS velocity dFAD velocities
+    # custom color bar 
+    from matplotlib.colors import LinearSegmentedColormap
+
+    cmap = plt.get_cmap('RdBu_r').copy()
+    cmap.set_bad('gray')
     vmax = float(np.nanpercentile(np.abs(uo_profile.values), 98))
     pcm = ax22.pcolormesh(uo_profile.time.values +pd.Timedelta(15, 'Days'), uo_profile.latitude.values,
                           uo_profile.values.T,
-                          cmap='RdBu_r', vmin=-vmax, vmax=vmax, shading='auto')
-    #Plots contour at zero speed
-    # ax22.contour(uo_profile.time.values, uo_profile.latitude.values, 
-    #          uo_profile.values.T, levels=[0], colors='black', linewidths=1.5, alpah = 0.8 )
+                          cmap=cmap, vmin=-vmax, vmax=vmax, shading='auto')
+
     #plots Max speeds 
     ax22.scatter(uo_profile.time.values +pd.Timedelta(15, 'Days') , uo_profile.idxmax(dim = 'latitude').values, s = 20, c = 'k')
+    ax22.set_ylabel('Latitude')
+    ax22.set_xlim(pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'))
+    ax22.set_ylim(4.5,7.75)
+    ax22.set_title('GLORYs Mean Zonal Velocity')
     ax3.pcolormesh(time_list, lat_centers, profiles, 
-                   cmap='RdBu_r', vmin=-vmax, vmax=vmax, shading='auto')
+                   cmap=cmap, vmin=-vmax, vmax=vmax, shading='auto')
     ax3.scatter(time_list, lat_centers[dFADs_maxs], s = 20, c= 'k')
     ax3.set_xlim(pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'))
     ax3.set_ylim(4.5,7.75)
     ax3.set_title('dFAD Mean Zonal Velocity')
     ax3.set_ylabel('Latitude')
-    ax3.hlines([4.5, 7.75] ,pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'),color = 'k', alpha = 0.4, ls = ':')
-    ax3.text(pd.Timestamp('2024-06-01'), 7.76 , 'Geofenced Boundary', ha = 'center', fontsize = 10, alpha = 0.6) 
+
+    for d in pd.to_datetime(['2022-01-01', '2023-01-01', '2024-01-01', '2025-01-01']):
+        ax22.axvline(d, color='k', lw=0.8)
+        ax3.axvline(d, color ='k' , lw = 0.8)
     fig.colorbar(pcm, cax=cax3, label='Zonal Velocity (m/s)', orientation='horizontal')
-    ax22.set_ylabel('Latitude')
-    ax22.set_xlim(pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'))
-    ax22.set_ylim(4.5,7.75)
-    # ax22.set_ylim(3,9)
-    ax22.set_title('GLORYs Mean Zonal Velocity')
+
+    # shared x-label for the top-row profile panels
+    ax0.set_title(r'Daily $\sigma^2_{30day}$ and Forecast Error ')
+    fig.suptitle(r'Yearly Variations in Currents and Errors')
+    fig.tight_layout()
+    ax0, ax22, ax3 = label_subplots([ax0, ax22, ax3])
+
     ## calculating Pattern corrilation
     model_patern = uo_profile.interp(latitude = lat_centers, time = time_list).transpose('latitude', 'time').to_numpy().flatten()
     dFAD_pattern = profiles.flatten()
     mask = ~(np.isnan(model_patern) | np.isnan(dFAD_pattern))
     pattern_corr = np.corrcoef(model_patern[mask], dFAD_pattern[mask])[0,1]
     print(f'Pattern Correilation {pattern_corr:0.2f}')
-    for d in pd.to_datetime(['2022-01-01', '2023-01-01', '2024-01-01', '2025-01-01']):
-        ax22.axvline(d, color='k', lw=0.8)
-        ax3.axvline(d, color ='k' , lw = 0.8)
-    # shared x-label for the top-row profile panels
-    ax0.set_title(r'Yearly Variations in Currents and Errors')
-    ax0_y0 = ax22.get_position().y0  # bottom of ax0 in figure coords after tight_layout
-
-    fig.tight_layout()
-    ax0, ax22, ax3 = label_subplots([ax0, ax22, ax3])
     output_name = plot_outputpath / f'FIG9.{FILE_FORMAT}'
     fig.savefig(output_name, format=FILE_FORMAT, bbox_inches='tight')
     print(f'Figure8 saved to: {output_name}')
@@ -967,10 +956,86 @@ def FIG10():
     fig.savefig(output_name, format=FILE_FORMAT)
     print(f'Figure10: saved to: {output_name}')
 
+def table3():
+    """Shows Paramaters from qunatile regression at a few key leadtimes and variables.
+    x = leadtimes [6,24,72,7*24 ]
+    y = q [0.25, 0.5, 0.75, 0.9]
+    """
+    qs = xr.open_dataset(settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026_vars.nc')
+    table = pd.DataFrame(columns =  [6,24,72,160], index= [0.25, 0.5, 0.75, 0.9])
+    table.index.name = 'qunatiles'
+    table.columns.name= 'leadtimes' 
+    for q in table.index.values:
+         for l in table.columns.values:
+            abcd = []
+            qi = qs.interp(q = q, leadtime = l)
+            abcd.append(qi.Intercept.values)
+            abcd.append(qi.initial_speed_dif_mag.values)
+            abcd.append(qi.initial_lat.values)
+            abcd.append(qi.var_rolling.values)
+            result_string = ", ".join(f"{x:.2f}" for x in abcd)
+            table.at[q,l] = result_string
+    
+    table.index = pd.Index([f'{float(q):.2f}' for q in table.index], name=table.index.name)
+
+    output_name = settings.FIGURES_PAPER_DIR / 'Table3.tex'
+    table.to_latex(output_name,
+                    index=True,
+                    escape=False,
+                    float_format='%.2f')
+    print(f'saved Table 3: {output_name}')
+
+def FIG11():
+    """Test Figure: Plot of the regression slopes as a function of lead time (t_l)
+     How IQR of the regression for all paramters."""  
+    qs = xr.open_dataset(settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026_vars.nc')
+    qs = qs.interp(q =[0.1, 0.3, 0.5, 0.7, 0.9])
+    qs = qs.assign_coords(leadtime = qs.leadtime/24)
+    fig, axs = plt.subplots(4, 1, sharex=True, figsize=(8, 8), dpi=300)
+    fig.subplots_adjust(hspace=0)
+    ax0, ax1, ax2, ax3 = axs.flatten()
+    leadtimes = qs.leadtime.values
+
+    def plot_var(qs, variable, fig, ax, color='k'):
+        ax.plot(leadtimes, qs.sel(q=0.5)[variable].values, color=color)
+        ax.fill_between(leadtimes, qs.sel(q=0.3)[variable].values,
+                        qs.sel(q=0.7)[variable].values, color=color, alpha=0.5)
+        ax.fill_between(leadtimes, qs.sel(q=0.1)[variable].values,
+                        qs.sel(q=0.9)[variable].values, color=color, alpha=0.15)
+        return fig, ax
+    def label_units(ax, label): 
+        ax.text(0.01, 0.5, label, transform = ax.transAxes, 
+                ha='left', va='center',rotation=90, fontsize = 10)
+        return ax
+    fig, ax0 = plot_var(qs, 'Intercept', fig, ax0, color='k')
+    ax0.set_ylabel('Intercept', )
+    ax0 = label_units(ax0, r'[km]')
+
+    fig, ax1 = plot_var(qs, 'initial_speed_dif_mag', fig, ax1, color = 'r')
+    ax1.set_ylabel(r'$u_{error}$',)
+    ax1 = label_units(ax1, r'[km s m$^{-1}$]')
+
+    fig, ax2 = plot_var(qs, 'initial_lat', fig, ax2, color = 'b')
+    ax2.set_ylabel('lat', )
+    ax2 = label_units(ax2, r'[km deg$^{-1}$]')
+
+    fig, ax3 = plot_var(qs, 'var_rolling', fig, ax3, color = 'g')
+    ax3.set_ylabel(r'$\sigma^2_{30day}$', )
+    ax3 = label_units(ax3, r'[km s$^2$ m$^{-2}$]')
+
+    for ax in axs:
+        ax.set_xlabel('Leadtime')
+    ax0.set_title(r'Parameters a,b,c,d from $E_{t_l,q}(u_{error}, lat, \sigma^2_{30day})$', fontsize = 14)
+    label_subplots([ax0, ax1,ax2,ax3], outside= False)
+
+    output_name = settings.FIGURES_DIR/'FIG11_test.pdf'
+    fig.savefig(output_name)
+    print(f'Saved fig to: {output_name}')
+    
 if __name__ =='__main__': 
     import argparse
 
-    all_targets = [ 'table1','table2', 'FIG5', 'FIG6', 'FIG7', 'FIG8', 'FIG9', 'FIG10',]
+    all_targets = [ 'table1','table2', 'FIG5', 'FIG6', 'FIG7', 'FIG8', 'FIG9', 'FIG10','table3', 'FIG11']
     func_map = {
         'table1': table1,
         'table2': table2,
@@ -980,6 +1045,8 @@ if __name__ =='__main__':
         'FIG8':   FIG8,
         'FIG9' : FIG9,
         'FIG10' : FIG10, 
+        'table3': table3, 
+        'FIG11' : FIG11,
     }
 
     parser = argparse.ArgumentParser(description='Generate figures and tables for the dFAD forecasting paper.')

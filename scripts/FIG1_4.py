@@ -28,7 +28,7 @@ import matplotlib as mpl
 FILE_FORMAT = 'pdf'  # default output format, overridden via --png CLI flag
 
 
-def label_subplots(axs, pad_pts=None):
+def label_subplots(axs, pad_pts=None, outside=False):
     # normalize input to a flat list
     if isinstance(axs, Axes):
         axs = [axs]
@@ -42,14 +42,21 @@ def label_subplots(axs, pad_pts=None):
         # use the same pad the title uses, unless overridden
         pad = mpl.rcParams["axes.titlepad"] if pad_pts is None else pad_pts
 
-        # offset in points, converted to display units
-        offset = ScaledTranslation(-0.6 * pad / 72,   # a little to the left
-                                    pad / 72,          # same height as the title
-                                    fig.dpi_scale_trans)
+        if not outside:
+            # place the label in the upper-left corner, inside the axis
+            ax.text(0.02, 0.98, f'{lab})',
+                    transform=ax.transAxes,
+                    fontsize=12, va='top', ha='left',
+                    bbox=dict(facecolor='white', edgecolor='none', alpha=0.0))
+        else:
+            # offset in points, converted to display units
+            offset = ScaledTranslation(-0.6 * pad / 72,   # a little to the left
+                                        pad / 72,          # same height as the title
+                                        fig.dpi_scale_trans)
 
-        ax.text(0.0, 1.0, f'{lab})',
-                transform=ax.transAxes + offset,
-                fontsize=12, va='bottom', ha='right')
+            ax.text(0.0, 1.0, f'{lab})',
+                    transform=ax.transAxes + offset,
+                    fontsize=12, va='bottom', ha='right')
     return axs
 
 def FIG1():
@@ -135,6 +142,7 @@ def FIG1():
                 arrowprops=dict(arrowstyle="->", lw=1, color="black"),fontsize=10,zorder=8)
     dataNWR = gpd.read_file(settings.DATA_DIR / "Palmyra_Shapefiles",  layer = 'PAL_KING_NWR_12nm')
     ax = plot.plot_NWPs(ax, dataNWR, Palmyra= True, Kingman= False)
+    print(f'{len(bouyids)} dFADs active')
     # ax.legend(loc='upper center', bbox_to_anchor=(3.2/7, 0.02),
     #           fancybox=True, shadow=True, ncol=3)
     FIG1filename = settings.FIGURES_PAPER_DIR / f"FIG1.{FILE_FORMAT}"
@@ -286,14 +294,19 @@ def FIG3():
     print('Starting FIG3')
     from matplotlib.ticker import ScalarFormatter
     import functions.Autocorrelation as auto 
-
+    import functions.output_functions as opf 
+    from functions.funcs import add_distance_collumns, add_delta_time_collums, shorten_dataframe
+    from functions.Cleaning_functions import Add_x_y_speed_collums_TimeStamp
+    import shapely as sh
     ds = gpd.read_parquet(settings.dFAD_DATA)
     drifters = gpd.read_parquet(settings.DRIFTER_GEOFENCED_INTERP_DATA_UNMAPPED)
+
     # Pramaters_____________
     traj_days = [7,7] #7,7]
-    us = ['x_speed', 'mapped_u'] #, 'mapped_u', 'mapped_u_30']
-    vs = ['y_speed', 'mapped_v'] # , 'mapped_v', 'mapped_v_30']
+    us = ['x_speed', 'mapped_u'] 
+    vs = ['y_speed', 'mapped_v'] 
     method = 'Vector' #Vector or Series 
+    dss = [ds, ds]
     datas = []
     ntrajs = []
     bootstrap = True
@@ -301,14 +314,17 @@ def FIG3():
     blocksize = 100
     #________________________
     for i , days in enumerate(traj_days): 
-        data, ntraj = auto.calc_autocorrilation(ds, days, Method = method, maxdt = 26, u = us[i], v = vs[i], dt =4)
+        data, ntraj = auto.calc_autocorrilation(dss[i], days, Method = method, maxdt = 26, u = us[i], v = vs[i], dt =4)
+        data = data[~data.R.isnull()]
         if bootstrap:
             print('starting bootstrapping')
             data = auto.block_bootstrap(data, n_resamples,blocksize)
             #data = auto.interp_results(data)
+        else:
+            data = data.groupby('Tau')['R'].mean().to_frame()
         datas.append(data)
         ntrajs.append(len(ntraj))
-    ## Autocorrilation of drifters 
+    # Autocorrilation of drifters 
     data, ntraj = auto.calc_autocorrilation(drifters, 7, Method = method, maxdt= 26, dt = 4)
     print(len(ntraj))
     if bootstrap: 
@@ -445,33 +461,21 @@ def FIG3():
 def FIG_appendex(): 
     print('Starting Appendex FIG')
     drifters = gpd.read_parquet(settings.DRIFTER_DATA)
+    dataNWR = gpd.read_file(settings.DATA_DIR / "Palmyra_Shapefiles",  layer = 'PAL_KING_NWR_12nm')
     longlist = funcs.generate_longlist(drifters)
     maxtime = longlist.Time.max()
     mintime = longlist.Time.min()
-    # fig, ax = plt.subplots(1,2)
-    #ax0, ax1 = ax.flatten() 
-    fig = plt.figure(figsize=(12,4), dpi = 300)
-    gs = fig.add_gridspec(1,2, width_ratios = (2.8,1), wspace=0)
 
-    ax0 = fig.add_subplot(gs[0])
-    ax1 = fig.add_subplot(gs[1])
+    fig , ax0 = plt.subplots()
     
-    ax0 = plot.Plotting(drifters, len(drifters), ax0, linewidth=0.75,)
-    ax0.get_legend().remove()
-    ax0.set_ylim(-8, 35)
-    ax0.set_xlim(-210, -100)
+    ax0 = plot.Plotting(drifters, len(drifters), ax0, palmyra= False,labels=False, linewidth=1.5,)
+    fig, ax0 = plot.Add_bathymetry(fig, ax0, colorbar=True)
+    ax0 = plot.plot_NWPs(ax0, dataNWR, Palmyra= True, Kingman= False)
+    ax0.set_ylim(4.5, 7.75)
+    ax0.set_xlim(-163.75, -160.66)
     ax0.set_aspect('equal')
-    ax0.grid(alpha = 0.25)
-    ax0.set_title(f'Drifter Trajectories \n {mintime.date()} - {maxtime.date()}')
-
-    ax1 = plot.Plotting(drifters, len(drifters), ax1 , linewidth=0.75)
-    ax1.set_ylim(4.5, 7.75)
-    ax1.set_xlim(-163.75, -160.6)
-    ax1.set_aspect('equal')
-    ax1.grid(alpha = 0.25)
-    ax1.get_legend().remove()
-    ax1.set_title(f'Drifters within dFAD Geofenced Area')
-
+    #ax0.grid(alpha = 0.25)
+    ax0.set_title(f'Drifter Trajectories \n {mintime.date()} — {maxtime.date()}')
     FIG_appendex_name = settings.FIGURES_PAPER_DIR/f'Appendex1.{FILE_FORMAT}'
     fig.savefig(FIG_appendex_name, format=FILE_FORMAT)
     print(f'FIG Appendex 1 saved to : {FIG_appendex_name}')

@@ -318,6 +318,7 @@ def quantile_regression(data, qrange=np.arange(0,1,0.1)[1:], timerange = [0,24*7
     return op
 
 def Projection_binning(merged: pd.DataFrame, label:str, binindex : int):
+    from functions.output_functions import calculate_rmse 
     bins = np.linspace(0,8*24,2*24+1)
     merged["lead_bins"] = pd.cut(merged["leadtime"], bins)
     binlist = merged["lead_bins"].unique().sort_values()
@@ -326,7 +327,7 @@ def Projection_binning(merged: pd.DataFrame, label:str, binindex : int):
     ##now group by speeds and take a mean.
     speedbins = np.linspace(mergedhr[label].min(),mergedhr[label].max(),20)
     mergedhr["projection_bin"] = pd.cut(mergedhr[label], speedbins)
-    binned_errors = mergedhr.groupby("projection_bin",  observed=False)["error_km"].mean()
+    binned_errors = mergedhr.groupby("projection_bin",  observed=False).apply(calculate_rmse, include_groups=False)
     return speedbins, binned_errors
 
 def merged_dataframe_add_all_columns(forecast:pd.DataFrame, dFAD:gpd.GeoDataFrame):
@@ -363,11 +364,15 @@ def Prime_forecast_dataframe(fc:pd.DataFrame, bins = np.linspace(0,8*24,2*24+1))
 
 def forecast_csv_parquet(fc: pd.DataFrame):
     import shapely as shp
-
+    from functions.funcs import Add_x_y_speed_collums_TimeStamp, add_distance_collumns, add_delta_time_collums
+    from functions.Cleaning_functions import Add_x_y_speed_collums_TimeStamp
     fc = fc.copy()
     fc = fc.sort_values(['BuoyID', 'starttime', 'leadtime'])
     fc['lat_forcast'] = fc['lat_forcast'].fillna(fc['lat_true'])
     fc['lon_forcast'] = fc['lon_forcast'].fillna(fc['lon_true'])
+
+
+
     def _Forecasts_linestring(group):
         finalerror = group['error_km'].iloc[-1]
         forecast_length = group['leadtime'].iloc[-1] 

@@ -145,7 +145,7 @@ def Run_model_dynamical(startdate:pd.Timestamp, enddate:pd.Timestamp, monthindex
     if persistence == True:
         Particles = Particles.add_variable("ui", to_write = 'once') ## units of degree/second
         Particles = Particles.add_variable("vi", to_write = 'once') ## units od degree/second
-        Particles = Particles.add_variable("tau",initial = 0.83*24,to_write = 'once') ## units of hours
+        Particles = Particles.add_variable("tau",initial = float(config['Tau'])*24,to_write = 'once') ## units of hours
         pset = parcels.ParticleSet.from_list(fieldset, pclass = Particles , lon = dFADs.lon.to_list(), 
                         lat = dFADs.lat.to_list() , time = dFADs.timedelta, 
                         Buoyindex = dFADs["BuoyIntID"].values, 

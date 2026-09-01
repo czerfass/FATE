@@ -128,7 +128,7 @@ def samplefreq(ds):
     ds["SampleFreq"] = ds["Diff_days"]/ds["numpoints"]*24 ## gives average rate of data in hours
     return ds
 
-def add_distance_collumns(data = gpd.GeoDataFrame)-> gpd.GeoDataFrame:
+def add_distance_collumns(data : gpd.GeoDataFrame)-> tuple[gpd.GeoDataFrame, list, list]:
     """Adds distance dfad traveled in x and y directions, also provides a list of all points"""
     delx_list = []
     dely_list = []
@@ -1083,3 +1083,16 @@ def calc_varts(dFADs_longlist:pd.DataFrame, window = 30, center = False)-> pd.Da
     varts = varts.reindex(varts.index.union(days)).interpolate(method = 'time').reindex(days).reset_index(names = 'day')
     varts['var_rolling'] = varts['var'].rolling(window, 10, center = center).mean()
     return varts
+
+def shorten_dataframe(dFADs:gpd.GeoDataFrame, columns:list = ['TimeStamp', 'geometry'], 
+                      n:int = 1)-> gpd.GeoDataFrame:
+    """shorten collumns by amount. removed them from the beginning"""
+    from shapely import LineString
+    for c in columns:
+        if c == 'geometry':
+            dFADs[c] = dFADs[c].apply(
+                lambda x: LineString(x.coords[n:]) if len(x.coords[n:]) >= 2 else None
+            )
+        else: 
+            dFADs[c] = dFADs[c].apply(lambda x : x[n:]) 
+    return dFADs

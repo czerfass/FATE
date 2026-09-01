@@ -39,21 +39,23 @@ def OneTrajectory(ds,index, ax, window:int = None , column = 'geometry', **kwarg
     ax.set_ylabel("latitude")
     return ax
 
-def Plotting(ds, amount, ax, **Kwargs):
+def Plotting(ds, amount, ax, palmyra = True, labels = True, **Kwargs):
     """Plots the first n "amount" from the dataset"""
     for p in range(0,amount):
         line = ds.at[p,'geometry']
         if line == None: 
             continue
         x,y = line.xy
-        name = ds.at[p,'BuoyName']
+        name = ds.at[p,'BuoyName'] if labels else None
         ax.plot(x,y,label = name, **Kwargs)
     ax.set_xlabel("Longitude")
     ax.set_ylabel("Latitude")
     box = ax.get_position()
     ax.set_position([box.x0, box.y0, box.width * 0.8, box.height])
-    ax.scatter(-162.078333, 5.883611,  s = 20,color = "r", label = "Palymra", marker = "*")
-    ax.legend(loc='center left', bbox_to_anchor=(1, 0.5))
+    if palmyra:
+        ax.scatter(-162.078333, 5.883611,  s = 20,color = "r", label = "Palymra", marker = "*")
+    if labels:
+        ax.legend(loc='center left', bbox_to_anchor=(1, 0.5))
     return ax
 
 def AllTrajectories(ds,amount,OutputPath, id = bool):
@@ -116,13 +118,12 @@ def plotting_direction(lat, lon, delx_list, dely_list,ax,scale = int,  bins= int
 def Add_bathymetry(fig,ax, colorbar = True):
     """Adds Bathymetry to the given ax, provide plt fig and ax, 
     Filepath: Location of Bathymetry,"""
-    from matplotlib import cm
     import functions.settings as settings
     if not settings.BATHYMETRY_FILE.is_file():
         print('BATHYMERTRY FILE does not exit did not plot bathymetry')
         return fig, ax
     bath = xr.open_dataset(settings.BATHYMETRY_FILE)
-    cmap1 = cm.get_cmap("Blues_r").copy()
+    cmap1 = plt.colormaps["Blues_r"].copy()
     bath_cmap = cmap1(np.linspace(0.6,1, 256))
     bath_cmap = mcolors.ListedColormap(bath_cmap)
     bath_cmap.set_over('green')

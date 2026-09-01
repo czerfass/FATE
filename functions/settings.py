@@ -42,19 +42,17 @@ BATHYMETRY_FILE = DATA_DIR / 'bath.nc'
 ####_________________
 ### FIGURE FILE PATHS
 ###___________________
-#making Figures DIR if doesn't exist 
-__figures = 'Figures'
-if not (ROOT_DIR / __figures).is_dir():
-    (ROOT_DIR / __figures).mkdir()
+# if not (ROOT_DIR / __figures).is_dir():
+#     (ROOT_DIR / __figures).mkdir()
 
-FIGURES_DIR = ROOT_DIR / __figures
-
+FIGURES_DIR = ROOT_DIR / 'Figures'
 __paper = 'Paper'
+
 if not (FIGURES_DIR / __paper).is_dir(): # make DIR to put Paper figures into 
     (FIGURES_DIR/ __paper).mkdir()
     print(f'Made DIR {FIGURES_DIR / __paper}')
 
-FIGURES_PAPER_DIR = FIGURES_DIR / __paper
+FIGURES_PAPER_DIR = FIGURES_DIR / 'Paper'
 
 
 ##_______
@@ -63,9 +61,8 @@ FIGURES_PAPER_DIR = FIGURES_DIR / __paper
 
 LOG_FILE  = CORE_DIR / 'scripts' / 'forecasts' / 'output' / 'Output_log.txt'
 
-__forecast_outputdir  = 'Forecast_data'
-if not (DATA_DIR / __forecast_outputdir).is_dir(): #make DIR for forecast data 
-    (DATA_DIR/ __forecast_outputdir).mkdir()
-    print(f'Make DIR {DATA_DIR/ __forecast_outputdir}')
+# if not (DATA_DIR / __forecast_outputdir).is_dir(): #make DIR for forecast data 
+#     (DATA_DIR/ __forecast_outputdir).mkdir()
+#     print(f'Make DIR {DATA_DIR/ __forecast_outputdir}')
 
-FORECAST_DIR = DATA_DIR / __forecast_outputdir
+FORECAST_DIR = DATA_DIR / 'Forecast_data'
