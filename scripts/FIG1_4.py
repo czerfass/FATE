@@ -522,7 +522,7 @@ if __name__ == '__main__':
                         help='Save figures as PNG instead of PDF (default: PDF).')
     
     args = parser.parse_args()
-    FILE_FORMAT = 'png' if args.png else 'pdf'
+    FILE_FORMAT = 'png' if args.png else 'jpg'
     targets  = args.targets if args.targets else all_targets
     for target in targets: 
         func_maps[target]()

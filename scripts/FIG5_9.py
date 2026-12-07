@@ -36,7 +36,7 @@ import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
 from matplotlib.ticker import PercentFormatter
 
-FILE_FORMAT = 'pdf'  # default output format, overridden via --png CLI flag
+FILE_FORMAT = 'jpg'  # default output format, overridden via --png CLI flag
 
 # FIG 4
 def FIG5():
@@ -740,23 +740,29 @@ def FIG9():
     uo_profile = cmems.sel(depth=15.81007, method='nearest').mean(dim='longitude').uo
     ## calc dFAD profiles, 
     
-    def calc_lat_profile(longlist, lat_bins = np.arange(4.5,8.01, 0.50)):
+    def calc_lat_profile_errors(longlist, lat_bins = np.arange(4.5,8.01, 0.50)):
         longlist = longlist.copy()
         lat_centers = lat_bins[:-1] + np.diff(lat_bins)/2 
         longlist['lat_bin'] = pd.cut(longlist.lats, lat_bins, right = False)
+        longlist['day'] = longlist.Time.dt.date
         longlist.sort_values('lat_bin')
         profile = longlist.groupby('lat_bin', observed=False)['x_speed'].mean()
-        return lat_centers, profile.values
+        profile_var = longlist.groupby('lat_bin', observed = False)['x_speed'].std()
+        profile_dFAD_days = longlist.groupby('lat_bin', observed = False)['day'].nunique()
+        profile_error = profile_var.values/np.sqrt(profile_dFAD_days.values)
+        return lat_centers, profile.values, profile_error
     
     longlist = longlist.sort_values(['year', 'month'])
     monthly_groups =  longlist.groupby(['year', 'month'], observed = False)
     profiles = np.zeros((len(lat_bins) -1, monthly_groups.ngroups))
+    profiles_error = profiles.copy()
     groups = list(monthly_groups.groups)
     time_list = []
     for i in range(len(groups)): 
         month = monthly_groups.get_group(groups[i])
-        lat_centers, profile = calc_lat_profile(month, lat_bins)
+        lat_centers, profile, profile_error = calc_lat_profile_errors(month, lat_bins)
         profiles[:,i] = profile
+        profiles_error[:,i] = profile_error
         time_list.append(pd.Timestamp(f'{month.year.iloc[0]} - {month.month.iloc[0]}'))
     time_list = np.array(time_list) + pd.Timedelta(15, 'Days')
     dFADs_maxs = np.nanargmax(profiles, axis= 0 )
@@ -775,6 +781,7 @@ def FIG9():
     ax22 = fig.add_subplot(gs[1,:])
     ax0 = fig.add_subplot(gs[0,:])
     ax3 = fig.add_subplot(gs[2,:])
+    #ax4 = fig.add_subplot(gs[3,:])
     cax3 = fig.add_subplot(gs[3,:])
 
     ## Top pannel - Var left axis, Forecast errors right axis
@@ -821,6 +828,12 @@ def FIG9():
     ax3.set_title('dFAD Mean Zonal Velocity')
     ax3.set_ylabel('Latitude')
 
+    # ax4.pcolormesh(time_list, lat_centers, profiles_error, 
+    #                cmap=cmap, vmin=-vmax, vmax=vmax, shading='auto')
+    # ax4.set_xlim(pd.Timestamp('2022-01-01'), pd.Timestamp('2026-01-01'))
+    # ax4.set_ylim(4.5,7.75)
+    # ax4.set_title('Zonal Velocity Standard Error')
+    # ax3.set_ylabel('Latitude')
     for d in pd.to_datetime(['2022-01-01', '2023-01-01', '2024-01-01', '2025-01-01']):
         ax22.axvline(d, color='k', lw=0.8)
         ax3.axvline(d, color ='k' , lw = 0.8)
@@ -843,6 +856,7 @@ def FIG9():
     print(f'Figure8 saved to: {output_name}')
 
     # calc corrilaton between Variance rolling mean and dFAD forecast errors
+    # means STD error of zonal velocity profile 0.0429 m s-1, std erorr 0.016
     fclt_varts = fclt_daily.merge(varts, how = 'left', on = 'startday')
     print('corrilation between 30 day forecast errors and 30 day variance:')
     print(fclt_varts['error30day'].corr(fclt_varts['var30day'].shift(3)))
@@ -1028,8 +1042,8 @@ def FIG11():
     ax0.set_title(r'Parameters a,b,c,d from $E_{t_l,q}(u_{error}, lat, \sigma^2_{30day})$', fontsize = 14)
     label_subplots([ax0, ax1,ax2,ax3], outside= False)
 
-    output_name = settings.FIGURES_DIR/'FIG11_test.pdf'
-    fig.savefig(output_name)
+    output_name = settings.FIGURES_DIR/f'FIG11_test.{FILE_FORMAT}'
+    fig.savefig(output_name, format = FILE_FORMAT )
     print(f'Saved fig to: {output_name}')
     
 if __name__ =='__main__': 
@@ -1060,7 +1074,7 @@ if __name__ =='__main__':
     parser.add_argument('--png', action='store_true',
                         help='Save figures as PNG instead of PDF (default: PDF).')
     args = parser.parse_args()
-    FILE_FORMAT = 'png' if args.png else 'pdf'
+    FILE_FORMAT = 'png' if args.png else 'jpg'
 
     targets = args.targets if args.targets else all_targets
     for target in targets:
