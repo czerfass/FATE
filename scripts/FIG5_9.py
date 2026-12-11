@@ -861,10 +861,7 @@ def FIG9():
     print('corrilation between 30 day forecast errors and 30 day variance:')
     print(fclt_varts['error30day'].corr(fclt_varts['var30day'].shift(3)))
 
-def FIG10():
-    ## Spead and calibration of regregression vs no model. 
-    import matplotlib.gridspec as gridspec
-    def plot_reliability_diagram(merged, q_data, fig=None, ax=None, label=None, plot_diagonal=True, subtitle = None): 
+def _plot_reliability_diagram(merged, q_data, fig=None, ax=None, label=None, plot_diagonal=True, subtitle = None): 
         """Plots a reliability diagram with forecast probability (q value based on the initial conditions from the observed displacement error)
         vs frequency on the y axis. 
         merged has already been filtered to one leadtime window"""
@@ -896,26 +893,27 @@ def FIG10():
         ax.set_ylim(0, 1)
         return fig, ax
 
-    filtered = opf.filter_forecastdata_regression_bin(merged, leadtime=24*4, leadtime_window_size=2, initial_lat=7, initial_lat_window_size=1, 
-                                                inital_speed_dif_mag=0.6, initial_speed_dif_window=0.3, 
-                                                var_rolling= 0.1, var_rolling_window=0.1)
-    qdata = xr.load_dataset(settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026_vars.nc')
-    q_empty = opf.quantile_regression(merged, timerange= [64,80], use_var=False, use_lat=False,  use_speed_dif=False)
+def FIG10(plot_leadtime = 3*24):
+    ## Spead and calibration of regregression vs no model. 
+    import matplotlib.gridspec as gridspec
+    qdata = xr.load_dataset(settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_meanremoved_2026_holdout_2025.nc')
+    q_empty = xr.load_dataset(settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_meanremoved_2026_empty_holdout_2025.nc')
     fig = plt.figure(figsize= (8,8), dpi  =400)
     gs = gridspec.GridSpec(3,2, height_ratios=[1,0.2,0.8])
     ax0 = fig.add_subplot(gs[0,0])
     ax1 = fig.add_subplot(gs[0,1])
     lax = fig.add_subplot(gs[1,:])
     ax2 = fig.add_subplot(gs[2,:])
-    filtered = opf.filter_forecastdata_regression_bin(merged, 72)
+    filtered = opf.filter_forecastdata_regression_bin(merged, plot_leadtime)
+    filtered = filtered[filtered.Time >= pd.Timestamp("2025-01-01")]
     for i in range(1, 13):
         filter_month = opf.filter_forecastdata_month(filtered.copy(), i)
-        fig, ax0 = plot_reliability_diagram(filter_month, q_empty.sel(leadtime = 72, method = 'nearest'),
+        fig, ax0 = _plot_reliability_diagram(filter_month, q_empty.sel(leadtime = plot_leadtime, method = 'nearest'),
                                             label=i, fig=fig, ax=ax0, plot_diagonal=False,
-                                            subtitle= r'$Error_{q,72} ()$')
-        fig, ax1 = plot_reliability_diagram(filter_month, qdata.sel(leadtime=72, method='nearest'),
+                                            subtitle= rf'$Error_{{q,{plot_leadtime}}} ()$')
+        fig, ax1 = _plot_reliability_diagram(filter_month, qdata.sel(leadtime=plot_leadtime, method='nearest'),
                                 label=i, fig=fig, ax=ax1, plot_diagonal=False,
-                                subtitle= r'$Error_{q,72} (U_{error}, lat, Var_{30day})$')
+                                subtitle= rf'$Error_{{q,{plot_leadtime}}}' + r'(U_{error}, lat, Var_{30day})$')
                                 #subtitle= r'$Error_{q,t_l} (U_{error}, lat)$')
                                 #subtitle= r'$Error_{q,t_l} (U_{error}, Var_{30day})$')
     ax0.plot([0, 1], [0, 1], 'k--', label='Perfect calibration')
@@ -960,8 +958,8 @@ def FIG10():
         ax.set_title(title,fontweight='bold')
         return fig, ax 
 
-    filtered = opf.filter_forecastdata_regression_bin(merged, leadtime=24*3, leadtime_window_size=2)
-
+    filtered = opf.filter_forecastdata_regression_bin(merged, leadtime=plot_leadtime, leadtime_window_size=2)
+    filtered = filtered[filtered.Time >= pd.Timestamp("2025-01-01")]
     fig, ax2 = plot_distribution_of_errors(filtered, qdata, lower_pred=[10,30], upper_pred=[60, 80], nbins=30, fig= fig, ax= ax2)
     fig.suptitle('Calibration', fontweight ='bold')
     fig.tight_layout()

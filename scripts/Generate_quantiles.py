@@ -14,7 +14,9 @@ import sys
 
 
 
-def calc_quantile_regression(fc:pd.DataFrame, ds:gpd.GeoDataFrame, output_location):
+def calc_quantile_regression(fc:pd.DataFrame, ds:gpd.GeoDataFrame, output_location,use_var=True, 
+                                     use_lat=True, use_speed_dif=True,
+                                     maxdate = None):
     fc["Time"] = pd.to_datetime(fc["Time"])
     fc['error_km'] = funcs.haversine_df(fc, "lat_true", "lon_true", "lat_forcast", "lon_forcast")
 
@@ -36,29 +38,46 @@ def calc_quantile_regression(fc:pd.DataFrame, ds:gpd.GeoDataFrame, output_locati
     merged = opf.calc_intial_speed_dif(merged)
     merged = opf.calc_iniial_lat(merged)
     merged = opf.calc_intial_dFAD_var(merged, longlist, window = 30 , center = False)
-
-    output = opf.quantile_regression(merged, use_var=True)
+    if maxdate is not None: 
+        maxdate = pd.Timestamp(maxdate)
+        merged = merged[merged.Time <= maxdate].reset_index(drop= True)
+    output = opf.quantile_regression(merged, use_var=use_var, 
+                                     use_lat=use_lat, use_speed_dif=use_speed_dif)
     output.to_netcdf(output_location)
     print(f'saved qunatile regression to {output_location}')
 #### Write quantile regression tests to quantify errors
 
 if __name__ == '__main__':
-
-    output_loc = settings.DATA_DIR / 'regression_quantiles_leadtimes_cmems_bias_pers_2026_vars.nc'
+    import argparse
 
     config_files_dir = settings.CORE_DIR / 'scripts' / 'forecasts' / 'config_files'
-    if len(sys.argv) > 1:
-        config_name = config_files_dir / sys.argv[1]
-    else:
-        config_name = config_files_dir / 'config_cmems_bias_pers_meanremoved.toml'
+    
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--suffix', default= '', type = str)
+    parser.add_argument('--no_var', action= 'store_false')
+    parser.add_argument('--no_lat', action= 'store_false',)
+    parser.add_argument('--no_speed_dif', action= 'store_false')
+    parser.add_argument('--config_name', type= str, 
+                        default='config_cmems_bias_pers_meanremoved.toml')
+    parser.add_argument('--max_date', default= None, type=str)
 
-    with open(config_name, 'rb') as f:
+    args = parser.parse_args()
+    for a, v in vars(args).items():
+        print(f'{a}: {v}')
+
+    with open(config_files_dir / args.config_name, 'rb') as f:
         config = tomllib.load(f)
 
     ds = gpd.read_parquet(settings.dFAD_DATA) 
     fc = pd.read_csv(settings.FORECAST_DIR / (config['output_name'] + '.csv'))
-
-    calc_quantile_regression(fc, ds, output_loc)
+    output_loc = (settings.DATA_DIR / 
+                  f'regression_quantiles_leadtimes_{config['output_name']}{args.suffix}.nc')
+    
+    calc_quantile_regression(fc, ds, output_loc, 
+                             args.no_var, 
+                             args.no_lat, 
+                             args.no_speed_dif, 
+                             args.max_date)
 
 
 
